@@ -1,0 +1,17 @@
+{
+    "name": "jobsai",
+    "version": "1.0.0",
+    "description": "Job Application Platform - Tinder for Jobs",
+    "scripts": {
+        "backend": "cd backend && npm run start:dev",
+        "web": "cd web && npm run dev",
+        "mobile": "cd mobile && npm start"
+    },
+    "keywords": [
+        "jobs",
+        "automation",
+        "ai"
+    ],
+    "author": "",
+    "license": "MIT"
+}
