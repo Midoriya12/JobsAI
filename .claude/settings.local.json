@@ -36,7 +36,12 @@
       "Bash(git config:*)",
       "Bash(git add:*)",
       "Bash(git commit -m \"$(cat <<''EOF''\nInitial commit: JobsAI - AI-powered job application automation platform\n\nFeatures:\n- NestJS backend with Puppeteer automation\n- Next.js frontend with Tinder-style job swiping\n- Claude Sonnet 4.5 vision-based form detection\n- GPT-4 Turbo cover letter generation\n- Transparency tracking (screenshots, logs, filled fields)\n- PostgreSQL + Prisma ORM\n- BullMQ job queue with Redis\n- Supabase integration\n\n🤖 Generated with Claude Code\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(rm:*)"
+      "Bash(rm:*)",
+      "Bash(git show:*)",
+      "Bash(https://api.github.com/user/repos )",
+      "Bash(git remote add:*)",
+      "Bash(git branch:*)",
+      "Bash(git push:*)"
     ],
     "deny": [],
     "ask": []

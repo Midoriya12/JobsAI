@@ -56,6 +56,17 @@ model User {
   availabilityDate  DateTime? // When can start working
   willingToRelocate Boolean @default(false)
 
+  // Generic Q&A seeds for common application questions (NEW - Last-Mile Human)
+  qnaWhyThisRole         String? // "Why do you want this role?"
+  qnaTellMeAboutYourself String? // "Tell me about yourself"
+  qnaStrengths           String? // "What are your strengths?"
+  qnaProjectHighlight    String? // "Describe a project you're proud of"
+  qnaCareerGoals         String? // "What are your career goals?"
+
+  // Additional preferences (NEW - Last-Mile Human)
+  visaSponsorshipNeeded  Boolean @default(false)
+  openToRelocation       Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -66,28 +77,31 @@ model User {
 model Job {
   id          String   @id @default(uuid())
   title       String
-  company     String
+  company     String   // Company name (string for backward compat)
+  companyId   String?  // NEW: FK to Company model (nullable for migration)
   location    String
   description String
   url         String
-  source      String   // e.g., "linkedin", "indeed"
+  source      String   // e.g., "linkedin", "indeed", "greenhouse", "lever"
   externalId  String?  // ID on the source site
-  
+
   // Vector embedding for semantic search (using pgvector)
-  // Unsupported type in standard Prisma schema without raw SQL or specific setup, 
-  // but we declare it here for documentation. 
-  // We will manage the vector column via raw migrations if needed, 
+  // Unsupported type in standard Prisma schema without raw SQL or specific setup,
+  // but we declare it here for documentation.
+  // We will manage the vector column via raw migrations if needed,
   // or use the Unsupported("vector") type if available in recent versions.
-  embedding   Unsupported("vector(1536)")? 
+  embedding   Unsupported("vector(1536)")?
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  applications Application[]
-  swipes       UserJobSwipe[]
+  companyRecord Company? @relation(fields: [companyId], references: [id])
+  applications  Application[]
+  swipes        UserJobSwipe[]
 
   @@index([location])
   @@index([title])
+  @@index([companyId])
   @@unique([source, externalId])
 }
 
@@ -118,9 +132,10 @@ model Application {
   appliedVia      String?  // "automation" or "manual"
   submittedAt     DateTime? // When actually submitted (different from createdAt)
 
-  user      User     @relation(fields: [userId], references: [id])
-  job       Job      @relation(fields: [jobId], references: [id])
+  user          User     @relation(fields: [userId], references: [id])
+  job           Job      @relation(fields: [jobId], references: [id])
   statusHistory ApplicationStatusHistory[]
+  draft         ApplicationDraft? // NEW: Last-Mile Human draft
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -155,7 +170,7 @@ model UserJobSwipe {
   userId    String
   jobId     String
   direction SwipeDirection // RIGHT (interested), LEFT (pass)
-  
+
   user      User     @relation(fields: [userId], references: [id])
   job       Job      @relation(fields: [jobId], references: [id])
 
@@ -164,13 +179,84 @@ model UserJobSwipe {
   @@unique([userId, jobId])
 }
 
+// ============================================================================
+// NEW MODELS FOR "LAST-MILE HUMAN" APPLY SYSTEM
+// ============================================================================
+
+// Company model for ATS-based job scraping
+model Company {
+  id             String   @id @default(uuid())
+  name           String   @unique
+  careersUrl     String   // Main careers page URL
+  atsType        AtsType  // Detected ATS platform
+  isActive       Boolean  @default(true)
+
+  // Scraping metadata
+  lastScrapedAt  DateTime?
+  jobCount       Int      @default(0)
+  scrapeErrors   Int      @default(0)
+
+  // ATS-specific metadata (nullable, depends on ATS type)
+  greenhouseBoard String? // For Greenhouse: board slug (e.g., "openai")
+  leverSite       String? // For Lever: site ID
+  workdayTenant   String? // For Workday: tenant ID
+  ashbyOrgId      String? // For Ashby: organization ID
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  jobs           Job[]    // Jobs from this company
+
+  @@index([atsType])
+  @@index([isActive])
+}
+
+// Application draft - stores prepared form data before user submits
+model ApplicationDraft {
+  id              String   @id @default(uuid())
+  applicationId   String   @unique
+
+  // Form structure discovered by FormInspector
+  formSchema      Json     // FormField[] - structure of the form
+
+  // Values prepared by OrchestratorAgent
+  fieldValues     Json     // Record<string, string> - field name → value mapping
+
+  // Debugging / transparency
+  llmPromptUsed   String?  // Prompt sent to LLM
+  llmResponseRaw  Json?    // Raw LLM response
+
+  application     Application @relation(fields: [applicationId], references: [id])
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// ATS platform types
+enum AtsType {
+  GREENHOUSE
+  LEVER
+  WORKDAY
+  ASHBY
+  SMARTRECRUITERS
+  BAMBOOHR
+  TALEO
+  ICIMS
+  JOBVITE
+  UNKNOWN
+}
+
 enum ApplicationStatus {
-  PENDING
-  SUBMITTED
-  FAILED
-  INTERVIEW
-  OFFER
-  REJECTED
+  CREATED            // NEW: User swiped right, application record created
+  PREPARING          // NEW: Background job is inspecting form + preparing draft
+  READY_TO_APPLY     // NEW: Draft is ready, user can tap "Apply with AI"
+  USER_OPENED_FORM   // NEW: User opened the job page with autofill
+  PENDING            // Existing: Default status
+  SUBMITTED          // User confirmed submission
+  FAILED             // Something went wrong
+  INTERVIEW          // Progressed to interview
+  OFFER              // Received offer
+  REJECTED           // Application rejected
 }
 
 enum SwipeDirection {
