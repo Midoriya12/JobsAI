@@ -1,1 +1,0 @@
-const {PrismaClient}=require("./node_modules/@prisma/client"); const p=new PrismaClient(); (async()=>{const c=await p.job.count(); const top=await p.$queryRaw`select company, count(*) as c from "Job" group by company order by c desc limit 5`; console.log({count:c, top}); await p.$disconnect();})();

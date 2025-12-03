@@ -3,19 +3,34 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
-import { user as userApi } from '@/lib/api';
+import { user as userApi, jobs as jobsApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
+
+interface ApplicationStats {
+  total: number;
+  byStatus: Record<string, number>;
+  recentApplications: Array<{
+    id: string;
+    status: string;
+    createdAt: string;
+    job: { title: string; company: string };
+  }>;
+}
 
 export default function ProfilePage() {
   const { user, loading, refreshProfile, logout } = useAuth();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [appProfile, setAppProfile] = useState<any | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [appStats, setAppStats] = useState<ApplicationStats | null>(null);
 
   // Form state
   const [formData, setFormData] = useState({
     name: '',
+    location: '',
     phone: '',
     linkedinUrl: '',
     githubUrl: '',
@@ -30,6 +45,15 @@ export default function ProfilePage() {
     certifications: '',
     salaryExpectation: '',
     willingToRelocate: false,
+    workAuthorization: '',
+    visaSponsorshipNeeded: false,
+    openToRelocation: false,
+    preferredLocations: '',
+    qnaWhyThisRole: '',
+    qnaTellMeAboutYourself: '',
+    qnaStrengths: '',
+    qnaProjectHighlight: '',
+    qnaCareerGoals: '',
   });
 
   useEffect(() => {
@@ -39,31 +63,112 @@ export default function ProfilePage() {
   }, [user, loading, router]);
 
   useEffect(() => {
+    if (!user && !loading) {
+      setProfileLoading(false);
+    }
+  }, [user, loading]);
+
+  const hydrateForm = (userData: any, profileData?: any) => {
+    setFormData({
+      name: userData?.name || profileData?.fullName || '',
+      location: profileData?.location || userData?.location || '',
+      phone: userData?.phone || profileData?.phone || '',
+      linkedinUrl: userData?.linkedinUrl || profileData?.linkedin || '',
+      githubUrl: userData?.githubUrl || profileData?.github || '',
+      portfolioUrl: userData?.portfolioUrl || profileData?.portfolioUrl || '',
+      currentCompany: userData?.currentCompany || '',
+      currentTitle: userData?.currentTitle || '',
+      targetRole: userData?.targetRole || '',
+      experienceLevel: userData?.experienceLevel || '',
+      yearsExperience: userData?.yearsExperience?.toString() || '',
+      skills: userData?.skills?.join(', ') || '',
+      education: userData?.education || '',
+      certifications: userData?.certifications?.join(', ') || '',
+      salaryExpectation: userData?.salaryExpectation?.toString() || profileData?.salaryExpectation?.toString() || '',
+      willingToRelocate: userData?.willingToRelocate || false,
+      workAuthorization: profileData?.workAuthorization || userData?.workAuthorization || '',
+      visaSponsorshipNeeded: profileData?.visaSponsorshipNeeded ?? userData?.visaSponsorshipNeeded ?? false,
+      openToRelocation: profileData?.openToRelocation ?? userData?.openToRelocation ?? userData?.willingToRelocate ?? false,
+      preferredLocations:
+        profileData?.preferredLocations?.join(', ') ||
+        userData?.preferredLocations?.join(', ') ||
+        '',
+      qnaWhyThisRole: profileData?.qna?.why_this_role || userData?.qnaWhyThisRole || '',
+      qnaTellMeAboutYourself: profileData?.qna?.tell_me_about_yourself || userData?.qnaTellMeAboutYourself || '',
+      qnaStrengths: profileData?.qna?.strengths || userData?.qnaStrengths || '',
+      qnaProjectHighlight: profileData?.qna?.project_highlight || userData?.qnaProjectHighlight || '',
+      qnaCareerGoals: profileData?.qna?.career_goals || userData?.qnaCareerGoals || '',
+    });
+  };
+
+  useEffect(() => {
     if (user) {
-      setFormData({
-        name: user.name || '',
-        phone: user.phone || '',
-        linkedinUrl: user.linkedinUrl || '',
-        githubUrl: user.githubUrl || '',
-        portfolioUrl: user.portfolioUrl || '',
-        currentCompany: user.currentCompany || '',
-        currentTitle: user.currentTitle || '',
-        targetRole: user.targetRole || '',
-        experienceLevel: user.experienceLevel || '',
-        yearsExperience: user.yearsExperience?.toString() || '',
-        skills: user.skills?.join(', ') || '',
-        education: user.education || '',
-        certifications: user.certifications?.join(', ') || '',
-        salaryExpectation: user.salaryExpectation?.toString() || '',
-        willingToRelocate: user.willingToRelocate || false,
-      });
+      hydrateForm(user);
+      loadApplicationProfile(user);
+      loadApplicationStats();
     }
   }, [user]);
 
+  const loadApplicationStats = async () => {
+    try {
+      const res = await jobsApi.getApplications();
+      const applications = res.data || [];
+
+      // Calculate stats
+      const byStatus: Record<string, number> = {};
+      applications.forEach((app: any) => {
+        const status = app.status || 'UNKNOWN';
+        byStatus[status] = (byStatus[status] || 0) + 1;
+      });
+
+      // Get recent applications (last 5)
+      const sorted = [...applications].sort((a: any, b: any) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      const recentApplications = sorted.slice(0, 5).map((app: any) => ({
+        id: app.id,
+        status: app.status,
+        createdAt: app.createdAt,
+        job: {
+          title: app.job?.title || 'Unknown Position',
+          company: app.job?.company?.name || 'Unknown Company',
+        },
+      }));
+
+      setAppStats({
+        total: applications.length,
+        byStatus,
+        recentApplications,
+      });
+    } catch (err) {
+      console.log('Failed to load application stats:', err);
+    }
+  };
+
+  const loadApplicationProfile = async (currentUser = user) => {
+    if (!currentUser) return;
+    setProfileLoading(true);
+    try {
+      const res = await userApi.getApplicationProfile();
+      setAppProfile(res.data);
+      hydrateForm(currentUser, res.data);
+    } catch {
+      toast.error('Failed to load application profile');
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
   const handleSave = async () => {
     try {
+      const preferredLocations = formData.preferredLocations
+        ? formData.preferredLocations.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const salary = formData.salaryExpectation ? parseInt(formData.salaryExpectation) : undefined;
+
       await userApi.updateProfile({
         name: formData.name,
+        location: formData.location,
         phone: formData.phone,
         linkedinUrl: formData.linkedinUrl,
         githubUrl: formData.githubUrl,
@@ -76,10 +181,42 @@ export default function ProfilePage() {
         skills: formData.skills ? formData.skills.split(',').map(s => s.trim()).filter(Boolean) : [],
         education: formData.education,
         certifications: formData.certifications ? formData.certifications.split(',').map(c => c.trim()).filter(Boolean) : [],
-        salaryExpectation: formData.salaryExpectation ? parseInt(formData.salaryExpectation) : undefined,
+        salaryExpectation: salary,
         willingToRelocate: formData.willingToRelocate,
+        workAuthorization: formData.workAuthorization,
+        visaSponsorshipNeeded: formData.visaSponsorshipNeeded,
+        openToRelocation: formData.openToRelocation,
+        preferredLocations,
+        qnaWhyThisRole: formData.qnaWhyThisRole,
+        qnaTellMeAboutYourself: formData.qnaTellMeAboutYourself,
+        qnaStrengths: formData.qnaStrengths,
+        qnaProjectHighlight: formData.qnaProjectHighlight,
+        qnaCareerGoals: formData.qnaCareerGoals,
+      });
+
+      await userApi.updateApplicationProfile({
+        fullName: formData.name,
+        email: user?.email,
+        phone: formData.phone,
+        location: formData.location,
+        workAuthorization: formData.workAuthorization,
+        visaSponsorshipNeeded: formData.visaSponsorshipNeeded,
+        openToRelocation: formData.openToRelocation,
+        preferredLocations,
+        salaryExpectation: salary,
+        github: formData.githubUrl,
+        linkedin: formData.linkedinUrl,
+        portfolioUrl: formData.portfolioUrl,
+        qna: {
+          why_this_role: formData.qnaWhyThisRole,
+          tell_me_about_yourself: formData.qnaTellMeAboutYourself,
+          strengths: formData.qnaStrengths,
+          project_highlight: formData.qnaProjectHighlight,
+          career_goals: formData.qnaCareerGoals,
+        },
       });
       await refreshProfile();
+      await loadApplicationProfile();
       setEditing(false);
       toast.success('Profile updated!');
     } catch {
@@ -108,7 +245,7 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading) {
+  if (loading || profileLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-indigo-600"></div>
@@ -120,23 +257,24 @@ export default function ProfilePage() {
     <div className="min-h-screen bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 text-white">
       {/* Header */}
       <header className="sticky top-0 z-20 backdrop-blur bg-white/5 border-b border-white/10">
-        <div className="container mx-auto px-4 py-4 flex justify-between items-center">
-          <Link href="/jobs">
-            <h1 className="text-2xl font-bold text-white cursor-pointer">JobsAI</h1>
-          </Link>
-          <div className="flex gap-4 items-center">
-            <Link
-              href="/jobs"
-              className="text-indigo-100 hover:text-white transition"
-            >
+        <div className="container mx-auto px-4 py-4 flex items-center">
+          {/* Left nav links */}
+          <div className="flex gap-4 items-center text-sm flex-1">
+            <Link href="/jobs" className="text-indigo-100 hover:text-white transition">
               Swipe Jobs
             </Link>
-            <Link
-              href="/applications"
-              className="text-indigo-100 hover:text-white transition"
-            >
+            <Link href="/applications" className="text-indigo-100 hover:text-white transition">
               My Applications
             </Link>
+          </div>
+
+          {/* Centered logo */}
+          <Link href="/jobs" className="flex-shrink-0">
+            <h1 className="text-2xl font-bold text-white">JobsAI</h1>
+          </Link>
+
+          {/* Right side - logout */}
+          <div className="flex gap-4 items-center text-sm flex-1 justify-end">
             <button
               onClick={logout}
               className="px-3 py-2 rounded-xl bg-white/10 border border-white/10 hover:bg-white/15 transition"
@@ -160,6 +298,83 @@ export default function ProfilePage() {
               <span>Auto-apply ready</span>
             </div>
           </div>
+
+          {/* Application Stats Card */}
+          {appStats && (
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+              <h2 className="text-xl font-semibold text-white mb-4">Application Statistics</h2>
+
+              {/* Stats Grid */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <div className="bg-white/5 rounded-xl p-4 text-center">
+                  <p className="text-3xl font-bold text-white">{appStats.total}</p>
+                  <p className="text-sm text-indigo-200/80">Total Applications</p>
+                </div>
+                <div className="bg-green-500/10 rounded-xl p-4 text-center">
+                  <p className="text-3xl font-bold text-green-400">
+                    {(appStats.byStatus['SUBMITTED'] || 0) + (appStats.byStatus['READY_TO_APPLY'] || 0)}
+                  </p>
+                  <p className="text-sm text-green-200/80">Submitted/Ready</p>
+                </div>
+                <div className="bg-blue-500/10 rounded-xl p-4 text-center">
+                  <p className="text-3xl font-bold text-blue-400">
+                    {(appStats.byStatus['PREPARING'] || 0) + (appStats.byStatus['CREATED'] || 0)}
+                  </p>
+                  <p className="text-sm text-blue-200/80">In Progress</p>
+                </div>
+                <div className="bg-red-500/10 rounded-xl p-4 text-center">
+                  <p className="text-3xl font-bold text-red-400">{appStats.byStatus['FAILED'] || 0}</p>
+                  <p className="text-sm text-red-200/80">Failed</p>
+                </div>
+              </div>
+
+              {/* Recent Applications */}
+              {appStats.recentApplications.length > 0 && (
+                <div>
+                  <h3 className="text-lg font-medium text-white mb-3">Recent Applications</h3>
+                  <div className="space-y-2">
+                    {appStats.recentApplications.map((app) => (
+                      <div
+                        key={app.id}
+                        className="flex items-center justify-between bg-white/5 rounded-lg p-3"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <p className="text-white font-medium truncate">{app.job.title}</p>
+                          <p className="text-sm text-indigo-200/80 truncate">{app.job.company}</p>
+                        </div>
+                        <div className="flex items-center gap-3 ml-4">
+                          <span
+                            className={`px-2 py-1 rounded-full text-xs font-medium ${
+                              app.status === 'SUBMITTED'
+                                ? 'bg-green-500/20 text-green-300'
+                                : app.status === 'READY_TO_APPLY'
+                                ? 'bg-cyan-500/20 text-cyan-300'
+                                : app.status === 'PREPARING'
+                                ? 'bg-blue-500/20 text-blue-300'
+                                : app.status === 'FAILED'
+                                ? 'bg-red-500/20 text-red-300'
+                                : 'bg-gray-500/20 text-gray-300'
+                            }`}
+                          >
+                            {app.status.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-xs text-indigo-200/60">
+                            {new Date(app.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <Link
+                    href="/applications"
+                    className="inline-block mt-4 text-cyan-300 hover:text-white text-sm font-medium transition"
+                  >
+                    View all applications →
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Profile Info Card */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6">
@@ -205,24 +420,41 @@ export default function ProfilePage() {
                     <p className="text-white">{user?.email}</p>
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-indigo-100 mb-1">
-                      Phone
-                    </label>
-                    {editing ? (
-                      <input
-                        type="tel"
-                        value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        className="w-full px-4 py-2 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
-                        placeholder="+1 (555) 123-4567"
-                      />
-                    ) : (
-                      <p className="text-white">{user?.phone || 'Not set'}</p>
-                    )}
-                  </div>
-                </div>
+              <div>
+                <label className="block text-sm font-medium text-indigo-100 mb-1">
+                  Phone
+                </label>
+                {editing ? (
+                  <input
+                    type="tel"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-4 py-2 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
+                    placeholder="+1 (555) 123-4567"
+                  />
+                ) : (
+                  <p className="text-white">{user?.phone || 'Not set'}</p>
+                )}
               </div>
+
+              <div>
+                <label className="block text-sm font-medium text-indigo-100 mb-1">
+                  Location
+                </label>
+                {editing ? (
+                  <input
+                    type="text"
+                    value={formData.location}
+                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                    className="w-full px-4 py-2 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
+                    placeholder="City, Country"
+                  />
+                ) : (
+                  <p className="text-white">{formData.location || 'Not set'}</p>
+                )}
+              </div>
+            </div>
+          </div>
 
               {/* Contact Links */}
               <div>
@@ -464,22 +696,190 @@ export default function ProfilePage() {
           <div>
             <h3 className="text-lg font-medium text-white mb-3">Preferences</h3>
             <div className="space-y-4">
-              <div className="flex items-center">
-                <input
-                  type="checkbox"
-                  id="willingToRelocate"
-                  checked={formData.willingToRelocate}
-                  onChange={(e) => setFormData({ ...formData, willingToRelocate: e.target.checked })}
-                  disabled={!editing}
-                  className="h-4 w-4 text-indigo-400 focus:ring-indigo-300 border-white/30 rounded bg-white/10"
-                />
-                <label htmlFor="willingToRelocate" className="ml-2 block text-sm text-indigo-100">
-                  Willing to relocate
-                </label>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-indigo-100 mb-1">
+                    Work authorization
+                  </label>
+                  {editing ? (
+                    <input
+                      type="text"
+                      value={formData.workAuthorization}
+                      onChange={(e) => setFormData({ ...formData, workAuthorization: e.target.value })}
+                      className="w-full px-4 py-2 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
+                      placeholder="US Citizen, H1B, etc."
+                    />
+                  ) : (
+                    <p className="text-white">{formData.workAuthorization || 'Not set'}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-indigo-100 mb-1">
+                    Preferred locations (comma-separated)
+                  </label>
+                  {editing ? (
+                    <input
+                      type="text"
+                      value={formData.preferredLocations}
+                      onChange={(e) => setFormData({ ...formData, preferredLocations: e.target.value })}
+                      className="w-full px-4 py-2 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
+                      placeholder="Remote, San Francisco, New York"
+                    />
+                  ) : (
+                    <p className="text-white">{formData.preferredLocations || 'Not set'}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    id="willingToRelocate"
+                    checked={formData.willingToRelocate}
+                    onChange={(e) => setFormData({ ...formData, willingToRelocate: e.target.checked })}
+                    disabled={!editing}
+                    className="h-4 w-4 text-indigo-400 focus:ring-indigo-300 border-white/30 rounded bg-white/10"
+                  />
+                  <label htmlFor="willingToRelocate" className="ml-2 block text-sm text-indigo-100">
+                    Willing to relocate
+                  </label>
+                </div>
+
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    id="openToRelocation"
+                    checked={formData.openToRelocation}
+                    onChange={(e) => setFormData({ ...formData, openToRelocation: e.target.checked })}
+                    disabled={!editing}
+                    className="h-4 w-4 text-indigo-400 focus:ring-indigo-300 border-white/30 rounded bg-white/10"
+                  />
+                  <label htmlFor="openToRelocation" className="ml-2 block text-sm text-indigo-100">
+                    Open to relocation
+                  </label>
+                </div>
+
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    id="visaSponsorshipNeeded"
+                    checked={formData.visaSponsorshipNeeded}
+                    onChange={(e) => setFormData({ ...formData, visaSponsorshipNeeded: e.target.checked })}
+                    disabled={!editing}
+                    className="h-4 w-4 text-indigo-400 focus:ring-indigo-300 border-white/30 rounded bg-white/10"
+                  />
+                  <label htmlFor="visaSponsorshipNeeded" className="ml-2 block text-sm text-indigo-100">
+                    Needs visa sponsorship
+                  </label>
+                </div>
               </div>
             </div>
           </div>
         </div>
+
+          {/* Application Q&A Seeds Section */}
+          <div className="border-t border-white/10 pt-6 mt-6">
+            <div className="mb-6">
+              <h3 className="text-lg font-semibold text-white mb-2">Application Q&A Seeds</h3>
+              <p className="text-sm text-indigo-200/70">
+                These snippets are used by the AI orchestrator to prefill open-ended questions. Keep them concise and honest.
+              </p>
+            </div>
+
+            {/* Q&A Items - Stack vertically for better readability */}
+            <div className="space-y-6">
+              {/* Why this role - Full width as it's the primary question */}
+              <div className="bg-white/5 border border-white/10 rounded-xl p-5">
+                <label className="block text-sm font-semibold text-indigo-100 mb-2">
+                  🎯 Why this role?
+                </label>
+                {editing ? (
+                  <textarea
+                    value={formData.qnaWhyThisRole}
+                    onChange={(e) => setFormData({ ...formData, qnaWhyThisRole: e.target.value })}
+                    className="w-full px-4 py-3 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent placeholder:text-indigo-200/40"
+                    rows={3}
+                    placeholder="A short blurb about why this company and role appeals to you..."
+                  />
+                ) : (
+                  <p className="text-white/90 whitespace-pre-wrap leading-relaxed">{formData.qnaWhyThisRole || <span className="text-indigo-200/50 italic">Not set</span>}</p>
+                )}
+              </div>
+
+              {/* Tell me about yourself */}
+              <div className="bg-white/5 border border-white/10 rounded-xl p-5">
+                <label className="block text-sm font-semibold text-indigo-100 mb-2">
+                  👤 Tell me about yourself
+                </label>
+                {editing ? (
+                  <textarea
+                    value={formData.qnaTellMeAboutYourself}
+                    onChange={(e) => setFormData({ ...formData, qnaTellMeAboutYourself: e.target.value })}
+                    className="w-full px-4 py-3 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent placeholder:text-indigo-200/40"
+                    rows={3}
+                    placeholder="A brief introduction about your background and experience..."
+                  />
+                ) : (
+                  <p className="text-white/90 whitespace-pre-wrap leading-relaxed">{formData.qnaTellMeAboutYourself || <span className="text-indigo-200/50 italic">Not set</span>}</p>
+                )}
+              </div>
+
+              {/* Strengths */}
+              <div className="bg-white/5 border border-white/10 rounded-xl p-5">
+                <label className="block text-sm font-semibold text-indigo-100 mb-2">
+                  💪 Strengths
+                </label>
+                {editing ? (
+                  <textarea
+                    value={formData.qnaStrengths}
+                    onChange={(e) => setFormData({ ...formData, qnaStrengths: e.target.value })}
+                    className="w-full px-4 py-3 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent placeholder:text-indigo-200/40"
+                    rows={3}
+                    placeholder="Your key strengths and what makes you stand out..."
+                  />
+                ) : (
+                  <p className="text-white/90 whitespace-pre-wrap leading-relaxed">{formData.qnaStrengths || <span className="text-indigo-200/50 italic">Not set</span>}</p>
+                )}
+              </div>
+
+              {/* Project highlight */}
+              <div className="bg-white/5 border border-white/10 rounded-xl p-5">
+                <label className="block text-sm font-semibold text-indigo-100 mb-2">
+                  🚀 Project highlight
+                </label>
+                {editing ? (
+                  <textarea
+                    value={formData.qnaProjectHighlight}
+                    onChange={(e) => setFormData({ ...formData, qnaProjectHighlight: e.target.value })}
+                    className="w-full px-4 py-3 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent placeholder:text-indigo-200/40"
+                    rows={3}
+                    placeholder="A project you're proud of and its impact..."
+                  />
+                ) : (
+                  <p className="text-white/90 whitespace-pre-wrap leading-relaxed">{formData.qnaProjectHighlight || <span className="text-indigo-200/50 italic">Not set</span>}</p>
+                )}
+              </div>
+
+              {/* Career goals */}
+              <div className="bg-white/5 border border-white/10 rounded-xl p-5">
+                <label className="block text-sm font-semibold text-indigo-100 mb-2">
+                  📈 Career goals
+                </label>
+                {editing ? (
+                  <textarea
+                    value={formData.qnaCareerGoals}
+                    onChange={(e) => setFormData({ ...formData, qnaCareerGoals: e.target.value })}
+                    className="w-full px-4 py-3 border border-white/20 rounded-lg bg-white/10 text-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent placeholder:text-indigo-200/40"
+                    rows={3}
+                    placeholder="Where you see yourself in the next few years..."
+                  />
+                ) : (
+                  <p className="text-white/90 whitespace-pre-wrap leading-relaxed">{formData.qnaCareerGoals || <span className="text-indigo-200/50 italic">Not set</span>}</p>
+                )}
+              </div>
+            </div>
+          </div>
 
             {editing && (
               <div className="flex gap-3 mt-6 pt-6 border-t border-white/10">
@@ -493,23 +893,7 @@ export default function ProfilePage() {
                   onClick={() => {
                     setEditing(false);
                     if (user) {
-                      setFormData({
-                        name: user.name || '',
-                        phone: user.phone || '',
-                        linkedinUrl: user.linkedinUrl || '',
-                        githubUrl: user.githubUrl || '',
-                        portfolioUrl: user.portfolioUrl || '',
-                        currentCompany: user.currentCompany || '',
-                        currentTitle: user.currentTitle || '',
-                        targetRole: user.targetRole || '',
-                        experienceLevel: user.experienceLevel || '',
-                        yearsExperience: user.yearsExperience?.toString() || '',
-                        skills: user.skills?.join(', ') || '',
-                        education: user.education || '',
-                        certifications: user.certifications?.join(', ') || '',
-                        salaryExpectation: user.salaryExpectation?.toString() || '',
-                        willingToRelocate: user.willingToRelocate || false,
-                      });
+                      hydrateForm(user, appProfile);
                     }
                   }}
                   className="bg-white/10 text-white px-6 py-2 rounded-lg font-semibold hover:bg-white/15 transition"
@@ -525,11 +909,11 @@ export default function ProfilePage() {
             <h2 className="text-xl font-semibold text-white mb-4">Resume</h2>
 
             {user?.resumeUrl ? (
-              <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+              <div className="flex items-center justify-between p-4 bg-white/10 border border-white/20 rounded-lg">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-indigo-100 rounded-lg flex items-center justify-center">
+                  <div className="w-12 h-12 bg-indigo-500/20 border border-indigo-400/30 rounded-lg flex items-center justify-center">
                     <svg
-                      className="w-6 h-6 text-indigo-600"
+                      className="w-6 h-6 text-indigo-400"
                       fill="none"
                       stroke="currentColor"
                       viewBox="0 0 24 24"
@@ -543,13 +927,13 @@ export default function ProfilePage() {
                     </svg>
                   </div>
                   <div>
-                    <p className="font-medium text-gray-900">Resume uploaded</p>
-                    <p className="text-sm text-gray-500">
+                    <p className="font-medium text-white">Resume uploaded</p>
+                    <p className="text-sm text-indigo-200/70">
                       {new Date().toLocaleDateString()}
                     </p>
                   </div>
                 </div>
-                <label className="cursor-pointer text-indigo-600 hover:text-indigo-700 font-medium">
+                <label className="cursor-pointer text-cyan-300 hover:text-white font-medium transition">
                   Replace
                   <input
                     type="file"
@@ -561,10 +945,10 @@ export default function ProfilePage() {
                 </label>
               </div>
             ) : (
-              <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <div className="border-2 border-dashed border-white/20 rounded-lg p-8 text-center">
+                <div className="w-16 h-16 bg-white/10 border border-white/20 rounded-full flex items-center justify-center mx-auto mb-4">
                   <svg
-                    className="w-8 h-8 text-gray-400"
+                    className="w-8 h-8 text-indigo-300"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -577,13 +961,13 @@ export default function ProfilePage() {
                     />
                   </svg>
                 </div>
-                <p className="text-gray-700 font-medium mb-2">
+                <p className="text-white font-medium mb-2">
                   Upload your resume
                 </p>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-indigo-200/70 mb-4">
                   PDF or DOCX, up to 10MB
                 </p>
-                <label className="inline-block bg-indigo-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-indigo-700 transition cursor-pointer">
+                <label className="inline-block bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6 py-2 rounded-lg font-semibold hover:scale-105 transition cursor-pointer">
                   {uploading ? 'Uploading...' : 'Choose File'}
                   <input
                     type="file"

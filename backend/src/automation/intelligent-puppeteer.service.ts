@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Page, Browser, Frame } from 'puppeteer';
 import { AIAgentService, FormAnalysis, FormField } from './ai-agent.service';
-import { PuppeteerService, ApplicationData, ApplicationResult } from './puppeteer.service';
+import {
+  PuppeteerService,
+  ApplicationData,
+  ApplicationResult,
+} from './puppeteer.service';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -15,6 +19,12 @@ export class IntelligentPuppeteerService {
   ) {}
 
   /**
+   * @deprecated This service previously attempted full backend submissions. The product now
+   * follows a draft-only backend and client-side autofill flow, so this class is no longer wired
+   * into the Nest module graph and should not be used for new work.
+   */
+
+  /**
    * Submit application using AI-powered intelligent form filling
    * This is the main entry point that replaces the old submitApplication
    */
@@ -25,9 +35,21 @@ export class IntelligentPuppeteerService {
     this.logger.log(`Starting intelligent application for ${data.url}`);
 
     const startTime = Date.now();
-    const screenshots: Array<{label: string, url: string, timestamp: number}> = [];
-    const agentLogs: Array<{timestamp: number, level: string, message: string}> = [];
-    const filledFields: Array<{fieldLabel: string, fieldType: string, filledValue: string}> = [];
+    const screenshots: Array<{
+      label: string;
+      url: string;
+      timestamp: number;
+    }> = [];
+    const agentLogs: Array<{
+      timestamp: number;
+      level: string;
+      message: string;
+    }> = [];
+    const filledFields: Array<{
+      fieldLabel: string;
+      fieldType: string;
+      filledValue: string;
+    }> = [];
     const manualActionUrl = page.url();
 
     const log = (level: string, message: string) => {
@@ -47,7 +69,11 @@ export class IntelligentPuppeteerService {
       log('info', 'Taking initial screenshot');
       const initialScreenshot = await this.takeScreenshot(page, 'initial-page');
       if (initialScreenshot) {
-        screenshots.push({ label: 'Initial Page', url: initialScreenshot, timestamp: Date.now() });
+        screenshots.push({
+          label: 'Initial Page',
+          url: initialScreenshot,
+          timestamp: Date.now(),
+        });
       }
 
       // Use AI to analyze the form (with fallback)
@@ -57,13 +83,21 @@ export class IntelligentPuppeteerService {
         formAnalysis = await this.aiAgent.analyzeForm(page);
         // If no fields were detected, try one more time after small scroll / retry to avoid blank reads
         if (formAnalysis.fields.length === 0) {
-          log('warn', 'AI detected 0 fields, retrying form analysis after scroll');
-          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'auto' }));
+          log(
+            'warn',
+            'AI detected 0 fields, retrying form analysis after scroll',
+          );
+          await page.evaluate(() =>
+            window.scrollTo({ top: 0, behavior: 'auto' }),
+          );
           await this.randomDelay(1000, 2000);
           formAnalysis = await this.aiAgent.analyzeForm(page);
         }
       } catch (err: any) {
-        log('error', `AI analysis failed: ${err?.message || err}. Halting to avoid bad submission.`);
+        log(
+          'error',
+          `AI analysis failed: ${err?.message || err}. Halting to avoid bad submission.`,
+        );
         return {
           success: false,
           error: `AI form analysis failed: ${err?.message || err}`,
@@ -77,19 +111,28 @@ export class IntelligentPuppeteerService {
         };
       }
 
-      log('info', `AI detected: ${formAnalysis.fields.length} fields, platform: ${formAnalysis.platform || 'unknown'}`);
+      log(
+        'info',
+        `AI detected: ${formAnalysis.fields.length} fields, platform: ${formAnalysis.platform || 'unknown'}`,
+      );
 
       // Generate application strategy
       log('info', 'Generating application strategy...');
-      const strategy = await this.aiAgent.generateApplicationStrategy(formAnalysis, {
-        userName: data.user.name,
-        userEmail: data.user.email,
-        hasResume: !!data.user.resumeUrl,
-        coverLetter: data.coverLetter,
-        userProfile: data.user,
-      });
+      const strategy = await this.aiAgent.generateApplicationStrategy(
+        formAnalysis,
+        {
+          userName: data.user.name,
+          userEmail: data.user.email,
+          hasResume: !!data.user.resumeUrl,
+          coverLetter: data.coverLetter,
+          userProfile: data.user,
+        },
+      );
 
-      log('info', `Strategy: ${strategy.approach}, estimated success: ${strategy.estimatedSuccess}%`);
+      log(
+        'info',
+        `Strategy: ${strategy.approach}, estimated success: ${strategy.estimatedSuccess}%`,
+      );
 
       if (strategy.warnings.length > 0) {
         log('warn', `Warnings: ${strategy.warnings.join(', ')}`);
@@ -119,7 +162,13 @@ export class IntelligentPuppeteerService {
 
       // Fill all form fields intelligently
       log('info', 'Filling form fields...');
-      const fillResult = await this.fillFormIntelligently(page, formAnalysis, data, filledFields, log);
+      const fillResult = await this.fillFormIntelligently(
+        page,
+        formAnalysis,
+        data,
+        filledFields,
+        log,
+      );
 
       if (!fillResult.success) {
         return {
@@ -138,9 +187,16 @@ export class IntelligentPuppeteerService {
 
       // Take screenshot before submission
       log('info', 'Taking screenshot before submission');
-      const beforeSubmitScreenshot = await this.takeScreenshot(page, 'before-submit');
+      const beforeSubmitScreenshot = await this.takeScreenshot(
+        page,
+        'before-submit',
+      );
       if (beforeSubmitScreenshot) {
-        screenshots.push({ label: 'Before Submit', url: beforeSubmitScreenshot, timestamp: Date.now() });
+        screenshots.push({
+          label: 'Before Submit',
+          url: beforeSubmitScreenshot,
+          timestamp: Date.now(),
+        });
       }
 
       // Submit the form
@@ -151,9 +207,16 @@ export class IntelligentPuppeteerService {
         // Wait for confirmation
         await this.randomDelay(3000, 5000);
         log('info', 'Taking confirmation screenshot');
-        const confirmationScreenshot = await this.takeScreenshot(page, 'confirmation');
+        const confirmationScreenshot = await this.takeScreenshot(
+          page,
+          'confirmation',
+        );
         if (confirmationScreenshot) {
-          screenshots.push({ label: 'Confirmation', url: confirmationScreenshot, timestamp: Date.now() });
+          screenshots.push({
+            label: 'Confirmation',
+            url: confirmationScreenshot,
+            timestamp: Date.now(),
+          });
         }
 
         log('success', 'Application submitted successfully!');
@@ -179,17 +242,34 @@ export class IntelligentPuppeteerService {
           page,
         );
 
-        log('info', `Error analysis: ${errorAnalysis.errorType}, can recover: ${errorAnalysis.canRecover}`);
+        log(
+          'info',
+          `Error analysis: ${errorAnalysis.errorType}, can recover: ${errorAnalysis.canRecover}`,
+        );
 
         // Try to recover if possible
-        if (errorAnalysis.canRecover && errorAnalysis.suggestedActions.length > 0) {
+        if (
+          errorAnalysis.canRecover &&
+          errorAnalysis.suggestedActions.length > 0
+        ) {
           log('info', 'Attempting error recovery...');
-          const recoveryResult = await this.attemptRecovery(page, errorAnalysis.suggestedActions, formAnalysis);
+          const recoveryResult = await this.attemptRecovery(
+            page,
+            errorAnalysis.suggestedActions,
+            formAnalysis,
+          );
 
           if (recoveryResult.success) {
-            const recoveryScreenshot = await this.takeScreenshot(page, 'recovery-success');
+            const recoveryScreenshot = await this.takeScreenshot(
+              page,
+              'recovery-success',
+            );
             if (recoveryScreenshot) {
-              screenshots.push({ label: 'Recovery Success', url: recoveryScreenshot, timestamp: Date.now() });
+              screenshots.push({
+                label: 'Recovery Success',
+                url: recoveryScreenshot,
+                timestamp: Date.now(),
+              });
             }
             log('success', 'Recovered from error successfully!');
             return {
@@ -208,7 +288,11 @@ export class IntelligentPuppeteerService {
 
         const errorScreenshotPath = await this.takeScreenshot(page, 'error');
         if (errorScreenshotPath) {
-          screenshots.push({ label: 'Error', url: errorScreenshotPath, timestamp: Date.now() });
+          screenshots.push({
+            label: 'Error',
+            url: errorScreenshotPath,
+            timestamp: Date.now(),
+          });
         }
 
         return {
@@ -229,7 +313,11 @@ export class IntelligentPuppeteerService {
 
       const errorScreenshot = await this.takeScreenshot(page, 'critical-error');
       if (errorScreenshot) {
-        screenshots.push({ label: 'Critical Error', url: errorScreenshot, timestamp: Date.now() });
+        screenshots.push({
+          label: 'Critical Error',
+          url: errorScreenshot,
+          timestamp: Date.now(),
+        });
       }
 
       return {
@@ -252,7 +340,11 @@ export class IntelligentPuppeteerService {
     page: Page,
     formAnalysis: FormAnalysis,
     data: ApplicationData,
-    filledFields: Array<{fieldLabel: string, fieldType: string, filledValue: string}>,
+    filledFields: Array<{
+      fieldLabel: string;
+      fieldType: string;
+      filledValue: string;
+    }>,
     log: (level: string, message: string) => void,
   ): Promise<{ success: boolean; error?: string }> {
     try {
@@ -289,7 +381,10 @@ export class IntelligentPuppeteerService {
             fieldType: field.type,
             filledValue: value,
           });
-          log('info', `Filled "${field.label}" with: ${value.length > 50 ? value.substring(0, 50) + '...' : value}`);
+          log(
+            'info',
+            `Filled "${field.label}" with: ${value.length > 50 ? value.substring(0, 50) + '...' : value}`,
+          );
           await this.randomDelay(500, 1500);
         } else if (field.required) {
           log('warn', `Required field "${field.label}" has no value!`);
@@ -306,7 +401,11 @@ export class IntelligentPuppeteerService {
   /**
    * Fills a single field with the given value
    */
-  private async fillField(page: Page, field: FormField, value: string): Promise<void> {
+  private async fillField(
+    page: Page,
+    field: FormField,
+    value: string,
+  ): Promise<void> {
     try {
       const element = await page.$(field.selector);
 
@@ -353,7 +452,9 @@ export class IntelligentPuppeteerService {
     data: ApplicationData,
     initialAnalysis: FormAnalysis,
   ): Promise<ApplicationResult> {
-    this.logger.log(`Handling multi-step form (${initialAnalysis.currentStep}/${initialAnalysis.totalSteps})`);
+    this.logger.log(
+      `Handling multi-step form (${initialAnalysis.currentStep}/${initialAnalysis.totalSteps})`,
+    );
 
     let currentAnalysis = initialAnalysis;
     let step = 1;
@@ -363,9 +464,20 @@ export class IntelligentPuppeteerService {
       this.logger.log(`Processing step ${step}`);
 
       // Fill current step
-      const localFilled: Array<{fieldLabel: string; fieldType: string; filledValue: string}> = [];
-      const noopLog = (level: string, message: string) => this.logger.log(`[step ${step}] ${message}`);
-      const fillResult = await this.fillFormIntelligently(page, currentAnalysis, data, localFilled, noopLog);
+      const localFilled: Array<{
+        fieldLabel: string;
+        fieldType: string;
+        filledValue: string;
+      }> = [];
+      const noopLog = (level: string, message: string) =>
+        this.logger.log(`[step ${step}] ${message}`);
+      const fillResult = await this.fillFormIntelligently(
+        page,
+        currentAnalysis,
+        data,
+        localFilled,
+        noopLog,
+      );
 
       if (!fillResult.success) {
         return {
@@ -386,7 +498,10 @@ export class IntelligentPuppeteerService {
 
         if (submitResult.success) {
           await this.randomDelay(3000, 5000);
-          const screenshot = await this.takeScreenshot(page, 'multi-step-success');
+          const screenshot = await this.takeScreenshot(
+            page,
+            'multi-step-success',
+          );
           return {
             success: true,
             ats: currentAnalysis.platform,
@@ -460,8 +575,10 @@ export class IntelligentPuppeteerService {
       // Wait for navigation or response
       await Promise.race([
         page.waitForNavigation({ timeout: 15000, waitUntil: 'networkidle2' }),
-        page.waitForSelector('.success, .confirmation, [class*="success"]', { timeout: 15000 }),
-        new Promise(resolve => setTimeout(resolve, 15000)),
+        page.waitForSelector('.success, .confirmation, [class*="success"]', {
+          timeout: 15000,
+        }),
+        new Promise((resolve) => setTimeout(resolve, 15000)),
       ]).catch(() => {
         this.logger.log('No navigation detected after submit');
       });
@@ -475,7 +592,10 @@ export class IntelligentPuppeteerService {
   /**
    * Tries to click "Apply" / "Apply now" CTA and re-focus into the form iframe/modal before analysis
    */
-  private async openApplicationForm(page: Page, log: (level: string, message: string) => void) {
+  private async openApplicationForm(
+    page: Page,
+    log: (level: string, message: string) => void,
+  ) {
     const applySelectors = [
       'a[href*="apply"]',
       'button:has-text("Apply")',
@@ -488,7 +608,7 @@ export class IntelligentPuppeteerService {
       // Try text-based search for CTA (evaluate in page context)
       const clicked = await page.evaluate(() => {
         const candidates = Array.from(
-          document.querySelectorAll('a,button')
+          document.querySelectorAll('a,button'),
         ).filter((el) => {
           const txt = (el.textContent || '').trim().toLowerCase();
           const href = (el as HTMLAnchorElement).href || '';
@@ -524,7 +644,10 @@ export class IntelligentPuppeteerService {
         }
       }
     } catch (err: any) {
-      log('warn', `Could not auto-open application form: ${err?.message || err}`);
+      log(
+        'warn',
+        `Could not auto-open application form: ${err?.message || err}`,
+      );
     }
 
     // If an iframe contains the form, focus it
@@ -567,11 +690,17 @@ export class IntelligentPuppeteerService {
         if (field.required) {
           const element = await page.$(field.selector);
           if (element) {
-            const value = await page.evaluate(el => (el as HTMLInputElement).value, element);
+            const value = await page.evaluate(
+              (el) => (el as HTMLInputElement).value,
+              element,
+            );
             if (!value || value.trim() === '') {
               this.logger.log(`Filling missing required field: ${field.label}`);
               // This field is empty - try to fill it
-              const fieldValue = await this.aiAgent.determineFieldValue(field, {});
+              const fieldValue = await this.aiAgent.determineFieldValue(
+                field,
+                {},
+              );
               if (fieldValue) {
                 await this.fillField(page, field, fieldValue);
               }
@@ -592,7 +721,11 @@ export class IntelligentPuppeteerService {
   /**
    * Uploads a file to a file input
    */
-  private async uploadFile(page: Page, selector: string, fileUrl: string): Promise<void> {
+  private async uploadFile(
+    page: Page,
+    selector: string,
+    fileUrl: string,
+  ): Promise<void> {
     try {
       const fileInput = await page.$(selector);
       if (!fileInput) {
@@ -610,7 +743,9 @@ export class IntelligentPuppeteerService {
       const ext = fileUrl.endsWith('.pdf') ? '.pdf' : '.docx';
       const tempFile = path.join(tempDir, `upload-${Date.now()}${ext}`);
 
-      const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+      const response = await axios.get(fileUrl, {
+        responseType: 'arraybuffer',
+      });
       fs.writeFileSync(tempFile, response.data);
 
       await (fileInput as any).uploadFile(tempFile);
@@ -626,7 +761,10 @@ export class IntelligentPuppeteerService {
   /**
    * Takes a screenshot and saves it
    */
-  private async takeScreenshot(page: Page, label: string): Promise<string | null> {
+  private async takeScreenshot(
+    page: Page,
+    label: string,
+  ): Promise<string | null> {
     try {
       const screenshotDir = path.join(process.cwd(), 'screenshots');
       if (!fs.existsSync(screenshotDir)) {
@@ -648,12 +786,13 @@ export class IntelligentPuppeteerService {
    * Waits for page to be ready
    */
   private async waitForPageReady(page: Page): Promise<void> {
-    await page.waitForFunction(
-      () => document.readyState === 'complete',
-      { timeout: 30000 }
-    ).catch(() => {
-      this.logger.warn('Page ready timeout');
-    });
+    await page
+      .waitForFunction(() => document.readyState === 'complete', {
+        timeout: 30000,
+      })
+      .catch(() => {
+        this.logger.warn('Page ready timeout');
+      });
   }
 
   /**
@@ -661,6 +800,6 @@ export class IntelligentPuppeteerService {
    */
   private async randomDelay(min: number, max: number): Promise<void> {
     const delay = Math.floor(Math.random() * (max - min + 1)) + min;
-    await new Promise(resolve => setTimeout(resolve, delay));
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
 }

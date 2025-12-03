@@ -13,6 +13,7 @@ interface User {
   linkedinUrl?: string;
   githubUrl?: string;
   portfolioUrl?: string;
+  location?: string;
   currentCompany?: string;
   currentTitle?: string;
   resumeUrl?: string;
@@ -21,12 +22,20 @@ interface User {
   yearsExperience?: number;
   preferredLocations?: string[];
   workAuthorization?: string;
+  visaSponsorshipNeeded?: boolean;
+  openToRelocation?: boolean;
   skills?: string[];
   education?: string;
   certifications?: string[];
   salaryExpectation?: number;
   willingToRelocate?: boolean;
   onboardingComplete?: boolean;
+  qnaWhyThisRole?: string;
+  qnaTellMeAboutYourself?: string;
+  qnaStrengths?: string;
+  qnaProjectHighlight?: string;
+  qnaCareerGoals?: string;
+  applicationProfile?: any;
 }
 
 interface AuthContextType {
@@ -84,9 +93,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(response.data);
       return response.data as User;
     } catch (error: any) {
-      console.error('[AuthContext] Failed to load user:', error.response?.status, error.message);
+      // 401 is expected when token is expired/invalid - just clear and redirect to login
+      if (error.response?.status === 401) {
+        console.log('[AuthContext] Token expired or invalid, clearing auth state');
+      } else {
+        console.error('[AuthContext] Failed to load user:', error.response?.status, error.message);
+      }
       localStorage.removeItem('token');
       document.cookie = 'token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+      setUser(null);
     } finally {
       console.log('[AuthContext] Setting loading to false');
       setLoading(false);
@@ -142,8 +157,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/');
   };
 
-  const refreshProfile = async () => {
-    return loadUser();
+  const refreshProfile = async (): Promise<void> => {
+    await loadUser();
   };
 
   return (

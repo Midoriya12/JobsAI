@@ -2,14 +2,23 @@
 
 A full-stack job application platform that allows users to swipe through tech job listings and automatically submit applications using AI-powered automation.
 
-## 🚀 Features
+## Features
 
 - **Tinder-Style Swipe Interface**: Swipe right to apply, left to pass
-- **AI-Powered Automation**: Automatically fills out applications, uploads resumes, and generates cover letters
+- **AI-Powered Draft Prep**: Inspects external forms and prepares answers/cover letters for client-side autofill
 - **Multi-Platform Support**: Web app (Next.js) and mobile app (React Native)
 - **Intelligent Job Matching**: Vector search and semantic matching for personalized job recommendations
 - **Real-Time Application Tracking**: Monitor application status in real-time
-- **Headless Browser Automation**: Uses Puppeteer to submit applications on external sites
+- **Headless Browser Automation**: Uses Puppeteer only to inspect forms; the user's browser performs the final fill & submit
+
+## Application autofill (draft-based)
+
+- Backend opens the job URL in headless mode to **inspect the form only** (see `FormInspectorService`).
+- The orchestrator combines the form schema, job description, and the user's application profile to build JSON drafts in `application_drafts`.
+- Drafts are exposed via `GET /jobs/applications/:id/draft`; errors land in `applications.lastError`.
+- Client-side code (extension/webview) should fetch the draft and run `web/lib/autofill-client.ts` to populate the live page; the backend never submits the real form.
+- Status flow: `CREATED` -> `PREPARING` -> `READY_TO_APPLY` -> `USER_OPENED_FORM`/`SUBMITTED` or `FAILED`.
+- Debugging: check `application.agentLogs`, the job queue (`GET /jobs/queue/status`), and browser console logs from the autofill script for missing selectors.
 
 ## 📁 Project Structure
 

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JobService } from './job.service';
-import { JobController} from './job.controller';
+import { JobController } from './job.controller';
 import { ScraperService } from './scraper.service';
 import { IndeedScraperService } from './indeed-scraper.service';
 import { LeverScraperService } from './lever-scraper.service';
@@ -15,6 +15,10 @@ import { OpenAIModule } from '../openai/openai.module';
 import { PatternCacheService } from './pattern-cache.service';
 import { DiscoveryAgentService } from './discovery-agent.service';
 import { UniversalScraperService } from './universal-scraper.service';
+import { CompanyService } from './company.service';
+import { AtsDetectorService } from './ats-detector.service';
+import { WorkdayScraperService } from './workday-scraper.service';
+import { AtsJobCrawlerService } from './ats-job-crawler.service';
 
 @Module({
   imports: [PrismaModule, AutomationModule, OpenAIModule],
@@ -25,11 +29,15 @@ import { UniversalScraperService } from './universal-scraper.service';
     LeverScraperService,
     GreenhouseScraperService,
     AshbyScraperService,
+    WorkdayScraperService,
     IndeedPuppeteerScraperService,
     JobScraperSchedulerService, // Scheduled scraping service
     PatternCacheService,
     DiscoveryAgentService,
     UniversalScraperService,
+    CompanyService,
+    AtsDetectorService,
+    AtsJobCrawlerService,
   ],
   controllers: [JobController, ScraperController],
 })

@@ -41,7 +41,14 @@
       "Bash(https://api.github.com/user/repos )",
       "Bash(git remote add:*)",
       "Bash(git branch:*)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(git commit -m \"$(cat <<''EOF''\nImplement ''Last-Mile Human'' apply system architecture\n\nMajor Changes:\n- Added comprehensive architecture documentation (ARCHITECTURE_UPGRADE.md)\n- Added step-by-step implementation guide (IMPLEMENTATION_GUIDE.md)\n- Updated Prisma schema with new models and fields\n\nDatabase Schema Updates:\n- Added Company model for ATS-based job scraping\n- Added ApplicationDraft model for storing prepared forms\n- Extended ApplicationStatus enum (CREATED, PREPARING, READY_TO_APPLY, USER_OPENED_FORM)\n- Added Q&A fields to User model (qnaWhyThisRole, qnaTellMeAboutYourself, etc.)\n- Added companyId to Job model (nullable for backward compat)\n- Added draft relation to Application model\n- Added AtsType enum (GREENHOUSE, LEVER, WORKDAY, ASHBY, etc.)\n\nNew Features Designed:\n1. Application Profile system with generic Q&A seeds\n2. ATS-family based job scraping (Company-driven)\n3. Form Inspector service for analyzing application forms\n4. Orchestrator Agent for LLM-based draft preparation\n5. Application state machine with new statuses\n6. Last-mile human flow (AI fills form, user solves CAPTCHA)\n\nNext Steps:\n- Run: npx prisma migrate dev --name add-last-mile-human-support\n- Implement services per IMPLEMENTATION_GUIDE.md\n- Seed 100+ companies\n- Build autofill script/extension\n\n🤖 Generated with Claude Code\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
+      "Bash(timeout 20 echo:*)",
+      "Bash(timeout 60 echo:*)",
+      "Bash(timeout 30 echo:*)",
+      "Bash(timeout 120 echo:*)",
+      "Bash(timeout:*)",
+      "Bash(git restore:*)"
     ],
     "deny": [],
     "ask": []

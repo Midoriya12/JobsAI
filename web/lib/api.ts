@@ -39,6 +39,9 @@ export const user = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+  getApplicationProfile: () => api.get('/user/application-profile'),
+  updateApplicationProfile: (data: Record<string, unknown>) =>
+    api.patch('/user/application-profile', data),
 };
 
 // Job APIs
@@ -48,6 +51,12 @@ export const jobs = {
     api.post('/jobs/swipe', { jobId, direction }),
   getApplications: () => api.get('/jobs/applications'),
   getApplication: (id: string) => api.get(`/jobs/applications/${id}`),
+  getApplicationDraft: (id: string) => api.get(`/jobs/applications/${id}/draft`),
+  updateDraftFieldValues: (id: string, fieldUpdates: Record<string, string>) =>
+    api.patch(`/jobs/applications/${id}/draft`, { fieldUpdates }),
+  markApplicationOpened: (id: string) => api.post(`/jobs/applications/${id}/open`),
+  markApplicationSubmitted: (id: string) => api.post(`/jobs/applications/${id}/submitted`),
+  retryApplication: (id: string) => api.post(`/jobs/applications/${id}/retry`),
 };
 
 export default api;

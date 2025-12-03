@@ -19,4 +19,4 @@ import { EmailModule } from '../email/email.module';
   providers: [AuthService, JwtStrategy], // Added JwtStrategy to providers
   controllers: [AuthController],
 })
-export class AuthModule { }
+export class AuthModule {}

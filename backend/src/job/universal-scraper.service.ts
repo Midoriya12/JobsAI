@@ -21,7 +21,11 @@ export class UniversalScraperService {
    * Simple orchestrator: run known board scrapers, then return a summary.
    * Placeholder for AI-driven scraping; pattern cache is wired for future use.
    */
-  async scrapeAll(): Promise<{ greenhouse: number; lever: number; ashby: number }> {
+  async scrapeAll(): Promise<{
+    greenhouse: number;
+    lever: number;
+    ashby: number;
+  }> {
     const greenhouseCount = await this.greenhouse.scrapeBoards();
     const leverCount = await this.lever.scrapeCompanies();
     const ashbyCount = await this.ashby.scrapeCompanies();
@@ -30,7 +34,11 @@ export class UniversalScraperService {
       `Universal scrape complete. Greenhouse=${greenhouseCount}, Lever=${leverCount}, Ashby=${ashbyCount}`,
     );
 
-    return { greenhouse: greenhouseCount, lever: leverCount, ashby: ashbyCount };
+    return {
+      greenhouse: greenhouseCount,
+      lever: leverCount,
+      ashby: ashbyCount,
+    };
   }
 
   /**

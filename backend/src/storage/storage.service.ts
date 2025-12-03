@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+} from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import * as fs from 'fs';
@@ -15,9 +19,10 @@ export class StorageService {
 
   constructor() {
     // Check if we should use local storage
-    this.useLocalStorage = process.env.USE_LOCAL_STORAGE === 'true' ||
-                          !process.env.S3_ACCESS_KEY ||
-                          !process.env.S3_SECRET_KEY;
+    this.useLocalStorage =
+      process.env.USE_LOCAL_STORAGE === 'true' ||
+      !process.env.S3_ACCESS_KEY ||
+      !process.env.S3_SECRET_KEY;
 
     if (this.useLocalStorage) {
       this.logger.log('Using local file storage for resumes');
@@ -95,7 +100,9 @@ export class StorageService {
       // Write file to disk
       fs.writeFileSync(filePath, file.buffer);
 
-      this.logger.log(`Resume uploaded locally for user ${userId}: ${filename}`);
+      this.logger.log(
+        `Resume uploaded locally for user ${userId}: ${filename}`,
+      );
 
       // Return a local file URL
       return `/uploads/resumes/${userId}/${filename}`;

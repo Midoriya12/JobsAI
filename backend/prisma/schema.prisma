@@ -17,6 +17,7 @@ model User {
   email     String   @unique
   password  String
   name      String?
+  location  String?
   resumeUrl String?
 
   // Email verification
@@ -72,6 +73,7 @@ model User {
 
   applications Application[]
   swipes       UserJobSwipe[]
+  applicationProfile ApplicationProfile?
 }
 
 model Job {
@@ -84,6 +86,16 @@ model Job {
   url         String
   source      String   // e.g., "linkedin", "indeed", "greenhouse", "lever"
   externalId  String?  // ID on the source site
+  externalJobId String?
+
+  // Normalization metadata for ATS scraping
+  atsType        AtsType?
+  employmentType String? // full-time, contract, intern
+  remoteType     String? // remote, hybrid, onsite
+  seniority      String? // intern, junior, mid, senior
+  normalizedLocation String?
+  isActive       Boolean @default(true)
+  lastSeenAt     DateTime?
 
   // Vector embedding for semantic search (using pgvector)
   // Unsupported type in standard Prisma schema without raw SQL or specific setup,
@@ -102,14 +114,16 @@ model Job {
   @@index([location])
   @@index([title])
   @@index([companyId])
+  @@index([isActive])
   @@unique([source, externalId])
 }
 
 model Application {
   id        String   @id @default(uuid())
-  status    ApplicationStatus @default(PENDING)
+  status    ApplicationStatus @default(CREATED)
   userId    String
   jobId     String
+  lastError String?
 
   // AI-generated content
   coverLetter     String?  // AI-generated cover letter
@@ -220,7 +234,7 @@ model ApplicationDraft {
   formSchema      Json     // FormField[] - structure of the form
 
   // Values prepared by OrchestratorAgent
-  fieldValues     Json     // Record<string, string> - field name → value mapping
+  fieldValues     Json     // Record<string, string> - field name -> value mapping
 
   // Debugging / transparency
   llmPromptUsed   String?  // Prompt sent to LLM
@@ -230,6 +244,36 @@ model ApplicationDraft {
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// User-facing Application Profile for last-mile human flow
+model ApplicationProfile {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  fullName      String?
+  email         String?
+  phone         String?
+  location      String?
+  workAuthorization      String?
+  visaSponsorshipNeeded  Boolean @default(false)
+  openToRelocation       Boolean @default(false)
+  preferredLocations     String[] @default([])
+  salaryExpectation      Int?
+
+  github        String?
+  linkedin      String?
+  portfolioUrl  String?
+
+  defaultResumeUrl String?
+  additionalResumes Json?
+  coverLetterTemplates Json?
+
+  qna Json? // {why_this_role, tell_me_about_yourself, strengths, project_highlight}
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User @relation(fields: [userId], references: [id])
 }
 
 // ATS platform types

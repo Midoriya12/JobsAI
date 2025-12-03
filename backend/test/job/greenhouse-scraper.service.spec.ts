@@ -6,6 +6,10 @@ const mockPrisma = {
   },
 };
 
+const mockAtsDetector = {
+  detect: jest.fn().mockReturnValue('GREENHOUSE'),
+};
+
 describe('GreenhouseScraperService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
@@ -26,7 +30,7 @@ describe('GreenhouseScraperService', () => {
   });
 
   it('saves jobs from greenhouse boards', async () => {
-    const svc = new GreenhouseScraperService(mockPrisma as any);
+    const svc = new GreenhouseScraperService(mockPrisma as any, mockAtsDetector as any);
     const count = await svc.scrapeBoards();
     expect(count).toBeGreaterThan(0);
     expect(mockPrisma.job.upsert).toHaveBeenCalled();

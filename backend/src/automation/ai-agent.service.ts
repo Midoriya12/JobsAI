@@ -5,7 +5,15 @@ import { Page } from 'puppeteer';
 import * as fs from 'fs';
 
 export interface FormField {
-  type: 'text' | 'email' | 'tel' | 'textarea' | 'select' | 'radio' | 'checkbox' | 'file';
+  type:
+    | 'text'
+    | 'email'
+    | 'tel'
+    | 'textarea'
+    | 'select'
+    | 'radio'
+    | 'checkbox'
+    | 'file';
   label: string;
   selector: string;
   required: boolean;
@@ -51,12 +59,16 @@ export class AIAgentService {
       });
       this.logger.log('Anthropic Claude initialized for vision analysis');
     } else {
-      this.logger.warn('ANTHROPIC_API_KEY not set. Falling back to OpenAI GPT-4 Vision');
+      this.logger.warn(
+        'ANTHROPIC_API_KEY not set. Falling back to OpenAI GPT-4 Vision',
+      );
     }
 
     // Initialize OpenAI (required)
     if (!process.env.OPENAI_API_KEY) {
-      this.logger.error('OPENAI_API_KEY not set. AI agent features will be limited.');
+      this.logger.error(
+        'OPENAI_API_KEY not set. AI agent features will be limited.',
+      );
     } else {
       this.openai = new OpenAI({
         apiKey: process.env.OPENAI_API_KEY,
@@ -86,11 +98,15 @@ export class AIAgentService {
         const analysis = this.anthropic
           ? await this.analyzeWithClaude(screenshot, html, url)
           : await this.analyzeWithOpenAI(screenshot, html, url);
-        this.logger.log(`Form analysis complete: ${analysis.fields.length} fields detected`);
+        this.logger.log(
+          `Form analysis complete: ${analysis.fields.length} fields detected`,
+        );
         return analysis;
       } catch (visionError) {
         // Retry with compressed JPEG if vision complained about size/limits
-        this.logger.warn(`Vision analysis failed, retrying with JPEG: ${visionError}`);
+        this.logger.warn(
+          `Vision analysis failed, retrying with JPEG: ${visionError}`,
+        );
         screenshot = await page.screenshot({
           encoding: 'base64',
           fullPage: false,
@@ -100,10 +116,11 @@ export class AIAgentService {
         const analysis = this.anthropic
           ? await this.analyzeWithClaude(screenshot, html, url)
           : await this.analyzeWithOpenAI(screenshot, html, url);
-        this.logger.log(`Form analysis complete after retry: ${analysis.fields.length} fields detected`);
+        this.logger.log(
+          `Form analysis complete after retry: ${analysis.fields.length} fields detected`,
+        );
         return analysis;
       }
-
     } catch (error) {
       this.logger.error('Error analyzing form:', error);
       throw error;
@@ -327,7 +344,8 @@ Return as JSON:
         messages: [
           {
             role: 'system',
-            content: 'You are an expert at job application automation. Provide strategic guidance in JSON format.',
+            content:
+              'You are an expert at job application automation. Provide strategic guidance in JSON format.',
           },
           {
             role: 'user',
@@ -393,7 +411,10 @@ Return as JSON:
     if (label.includes('current title') || label.includes('current role')) {
       return userData.currentTitle || '';
     }
-    if (label.includes('years of experience') || label.includes('years experience')) {
+    if (
+      label.includes('years of experience') ||
+      label.includes('years experience')
+    ) {
       return userData.yearsExperience?.toString() || '';
     }
 
@@ -403,7 +424,11 @@ Return as JSON:
     }
 
     // Authorization
-    if (label.includes('authorization') || label.includes('visa') || label.includes('work status')) {
+    if (
+      label.includes('authorization') ||
+      label.includes('visa') ||
+      label.includes('work status')
+    ) {
       return userData.workAuthorization || '';
     }
 
@@ -418,7 +443,9 @@ Return as JSON:
         const aiValue = await this.getAIFieldValue(field, userData);
         if (aiValue) return aiValue;
       } catch (error) {
-        this.logger.warn(`AI field value determination failed for ${field.label}`);
+        this.logger.warn(
+          `AI field value determination failed for ${field.label}`,
+        );
       }
     }
 
@@ -468,6 +495,180 @@ Examples:
     } catch (error) {
       return null;
     }
+  }
+
+  /**
+   * Generates AI-powered answers for custom application questions
+   * Uses job description and user profile/resume for context
+   */
+  async generateContextualAnswer(
+    field: {
+      label: string;
+      type: string;
+      required: boolean;
+      placeholder?: string;
+      options?: Array<{ value: string; label: string }>;
+    },
+    context: {
+      jobTitle: string;
+      company: string;
+      jobDescription: string;
+      userProfile: any;
+      resumeText?: string;
+    },
+  ): Promise<{ answer: string; confidence: number; reasoning: string }> {
+    const label = field.label.toLowerCase();
+
+    // Build a comprehensive prompt with all context
+    const prompt = `You are an expert job application assistant. Generate a compelling, authentic answer for this application question.
+
+## Job Details
+- Position: ${context.jobTitle}
+- Company: ${context.company}
+- Job Description:
+${context.jobDescription?.substring(0, 3000) || 'Not provided'}
+
+## Applicant Profile
+${JSON.stringify(context.userProfile, null, 2)}
+
+${context.resumeText ? `## Resume Content (excerpt):\n${context.resumeText.substring(0, 2000)}` : ''}
+
+## Question to Answer
+Field Label: "${field.label}"
+Field Type: ${field.type}
+Required: ${field.required}
+${field.placeholder ? `Placeholder/Hint: ${field.placeholder}` : ''}
+${field.options?.length ? `Options: ${field.options.map(o => o.label).join(', ')}` : ''}
+
+## Instructions
+1. Generate a professional, authentic answer that:
+   - Directly addresses the question
+   - Highlights relevant experience from the profile/resume
+   - Shows genuine interest in the specific role and company
+   - Is appropriately concise (1-3 sentences for short answers, 2-4 paragraphs for essays)
+   - Avoids generic platitudes and clichés
+
+2. For select/radio fields with options, return the EXACT value from the options list that best matches.
+
+3. For checkbox fields, return "true" or "false".
+
+4. For "How did you hear about us?" type questions, return "Online job board" or "Company website".
+
+5. For salary expectations, use the user's stated expectation or a reasonable range based on the role.
+
+Return your response as JSON:
+{
+  "answer": "Your generated answer here",
+  "confidence": 0.85,
+  "reasoning": "Brief explanation of why this answer is appropriate"
+}`;
+
+    try {
+      const response = await this.openai.chat.completions.create({
+        model: 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: 'You are an expert career coach and job application specialist. Generate authentic, compelling answers that showcase the applicant\'s qualifications while being honest and professional. Always return valid JSON.',
+          },
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+        temperature: 0.4,
+        max_tokens: 1000,
+        response_format: { type: 'json_object' },
+      });
+
+      const content = response.choices[0].message.content;
+      if (content) {
+        const result = JSON.parse(content);
+        this.logger.log(`AI generated answer for "${field.label}" with confidence ${result.confidence}`);
+        return {
+          answer: result.answer || '',
+          confidence: result.confidence || 0.5,
+          reasoning: result.reasoning || 'AI-generated response',
+        };
+      }
+    } catch (error) {
+      this.logger.error(`Error generating contextual answer for "${field.label}":`, error);
+    }
+
+    return {
+      answer: '',
+      confidence: 0,
+      reasoning: 'Failed to generate answer',
+    };
+  }
+
+  /**
+   * Batch generate answers for multiple fields
+   * More efficient than calling generateContextualAnswer for each field
+   */
+  async generateAnswersForFields(
+    fields: Array<{
+      name: string;
+      label: string;
+      type: string;
+      required: boolean;
+      placeholder?: string;
+      options?: Array<{ value: string; label: string }>;
+    }>,
+    context: {
+      jobTitle: string;
+      company: string;
+      jobDescription: string;
+      userProfile: any;
+      resumeText?: string;
+    },
+  ): Promise<Record<string, { answer: string; confidence: number }>> {
+    const results: Record<string, { answer: string; confidence: number }> = {};
+
+    // First, try rule-based matching for common fields
+    for (const field of fields) {
+      const ruleBasedValue = await this.determineFieldValue(
+        {
+          type: field.type as any,
+          label: field.label,
+          selector: '',
+          required: field.required,
+          placeholder: field.placeholder,
+        },
+        context.userProfile,
+      );
+
+      if (ruleBasedValue) {
+        results[field.name] = { answer: ruleBasedValue, confidence: 0.95 };
+      }
+    }
+
+    // For remaining fields, use AI
+    const fieldsNeedingAI = fields.filter(f => !results[f.name]);
+
+    if (fieldsNeedingAI.length === 0) {
+      return results;
+    }
+
+    // Generate AI answers for remaining fields (in parallel for efficiency)
+    const aiPromises = fieldsNeedingAI.map(async (field) => {
+      const result = await this.generateContextualAnswer(field, context);
+      return { name: field.name, ...result };
+    });
+
+    const aiResults = await Promise.all(aiPromises);
+
+    for (const result of aiResults) {
+      if (result.answer) {
+        results[result.name] = {
+          answer: result.answer,
+          confidence: result.confidence,
+        };
+      }
+    }
+
+    this.logger.log(`Generated answers for ${Object.keys(results).length}/${fields.length} fields`);
+    return results;
   }
 
   /**
