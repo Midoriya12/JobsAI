@@ -1,9 +1,43 @@
 import { Injectable, Logger } from '@nestjs/common';
 import puppeteer, { Browser, Page, Frame, ElementHandle } from 'puppeteer';
-import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
+import axios from 'axios';
 
+/**
+ * ==================================================================================
+ * ARCHITECTURE NOTE: Last-Mile Human Autofill System
+ * ==================================================================================
+ *
+ * This service provides a shared Puppeteer browser instance for FORM INSPECTION ONLY.
+ *
+ * The JobsAI autofill system follows a "last-mile human" architecture:
+ *
+ * 1. Backend (this service) = Data + Intelligence
+ *    - Uses Puppeteer ONLY to inspect job application forms and extract field schemas
+ *    - Generates field values using LLM + heuristics
+ *    - Stores form_schema + field_values as an "application draft"
+ *    - NEVER attempts to fill or submit forms - this would create session mismatches
+ *
+ * 2. Browser Extension / Client = DOM Manipulation + Last Mile
+ *    - Runs in user's actual browser session with their cookies/CSRF tokens
+ *    - Fetches draft from backend API
+ *    - Fills form fields using DOM selectors
+ *    - User reviews, attaches resume, solves captcha, and submits manually
+ *
+ * WHY THIS WORKS:
+ * - No session mismatch: Extension runs in user's browser with their auth
+ * - No CSRF issues: User's browser has the correct tokens
+ * - No captcha bypass: User solves captcha themselves
+ * - No cookie sync: No need to transfer cookies between headless and real browser
+ *
+ * ==================================================================================
+ */
+
+/**
+ * @deprecated Legacy interface for backend form filling. No longer used.
+ * Kept for backward compatibility during migration.
+ */
 export interface ApplicationData {
   url: string;
   user: {
@@ -28,23 +62,26 @@ export interface ApplicationData {
   coverLetter?: string;
 }
 
+/**
+ * @deprecated Legacy interface for backend form submission results. No longer used.
+ * Kept for backward compatibility during migration.
+ */
 export interface ApplicationResult {
   success: boolean;
   error?: string;
   ats?: string;
   screenshotPath?: string;
-  manualActionUrl?: string; // When automation stops and needs human action (e.g., CAPTCHA)
-  // Detailed tracking for transparency
-  formAnalysis?: any; // FormAnalysis object
+  manualActionUrl?: string;
+  formAnalysis?: any;
   filledFields?: Array<{
     fieldLabel: string;
     fieldType: string;
     filledValue: string;
   }>;
-  aiStrategy?: any; // ApplicationStrategy object
+  aiStrategy?: any;
   screenshots?: Array<{ label: string; url: string; timestamp: number }>;
   agentLogs?: Array<{ timestamp: number; level: string; message: string }>;
-  processingTime?: number; // milliseconds
+  processingTime?: number;
 }
 
 @Injectable()
@@ -53,12 +90,17 @@ export class PuppeteerService {
   private browser: Browser;
 
   /**
-   * NOTE: This service now exists solely to provide a shared Puppeteer browser for form inspection.
-   * The historical backend form-filling helpers below are deprecated and short-circuited; the
-   * application flow now prepares drafts and relies on client-side autofill in the user's browser.
+   * This service provides a shared headless Puppeteer browser for FORM INSPECTION ONLY.
+   *
+   * Primary use case:
+   * - FormInspectorService calls newPage() to navigate to job URLs
+   * - Extracts form fields, labels, selectors, and options
+   * - Returns a FormSchema that can be used for client-side autofill
+   *
+   * All legacy form-filling methods below are DEPRECATED and will throw errors.
+   * Use the browser extension + client-side autofill instead.
    */
   async onModuleInit() {
-    // Initialize browser on startup
     await this.ensureBrowser();
   }
 

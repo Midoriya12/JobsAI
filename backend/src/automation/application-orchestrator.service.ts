@@ -47,13 +47,14 @@ export class ApplicationOrchestratorService {
   }
 
   async prepareFieldValues(input: {
-    job: { title: string; company: string; description?: string };
-    profile: ApplicationProfileData;
-    formSchema: FormSchema;
+   job: { title: string; company: string; description?: string };
+   profile: ApplicationProfileData;
+   formSchema: FormSchema;
   }): Promise<PreparedDraft> {
+    const normalizedProfile = this.normalizeProfile(input.profile);
     const fallbackValues = this.heuristicMapping(
       input.formSchema.fields,
-      input.profile,
+      normalizedProfile,
     );
     let llmRaw: any = null;
     let llmValues: Record<string, string> = {};
@@ -118,7 +119,7 @@ export class ApplicationOrchestratorService {
             jobTitle: input.job.title,
             company: input.job.company,
             jobDescription: input.job.description || '',
-            userProfile: input.profile,
+            userProfile: normalizedProfile,
           },
         );
 
@@ -139,7 +140,10 @@ export class ApplicationOrchestratorService {
     for (const field of input.formSchema.fields) {
       const key = this.getKeyForField(field);
       if ((!merged[key] || merged[key] === '__NEEDS_USER_INPUT__') && field.required) {
-        merged[key] = '__NEEDS_USER_INPUT__';
+        merged[key] =
+          field.type === 'select' || field.type === 'checkbox' || field.type === 'radio'
+            ? ''
+            : '__NEEDS_USER_INPUT__';
       }
     }
 
@@ -212,6 +216,9 @@ Return JSON with a single key "field_values" whose value is an object mapping fi
     profile: ApplicationProfileData,
   ): Record<string, string> {
     const values: Record<string, string> = {};
+    const phoneNormalized = profile.phone ? profile.phone.replace(/[^\d+]/g, '') : '';
+    const isSelectLike = (field: FormField) =>
+      field.type === 'select' || field.type === 'checkbox' || field.type === 'radio';
 
     for (const field of fields) {
       const key = this.getKeyForField(field);
@@ -224,7 +231,7 @@ Return JSON with a single key "field_values" whose value is an object mapping fi
         continue;
       }
       if (combined.includes('phone') || combined.includes('mobile')) {
-        values[key] = profile.phone || '';
+        values[key] = phoneNormalized || '';
         continue;
       }
       if (combined.includes('name')) {
@@ -291,12 +298,60 @@ Return JSON with a single key "field_values" whose value is an object mapping fi
           profile.qna?.['project_highlight'] || '__NEEDS_USER_INPUT__';
         continue;
       }
+
+      // Demographics / compliance: set to blank or Prefer not to say if present
+      if (
+        isSelectLike(field) &&
+        (combined.includes('gender') ||
+          combined.includes('ethnic') ||
+          combined.includes('race') ||
+          combined.includes('sexual') ||
+          combined.includes('orientation') ||
+          combined.includes('disability') ||
+          combined.includes('veteran') ||
+          combined.includes('demographic'))
+      ) {
+        const prefer = this.pickPreferNotToSay(field.options || []);
+        values[key] = prefer || '';
+        continue;
+      }
     }
 
     return values;
   }
 
+  /**
+   * Normalize and harden profile values to reduce hallucinations
+   */
+  private normalizeProfile(profile: ApplicationProfileData): ApplicationProfileData {
+    const cleaned = { ...(profile || {}) };
+    if (cleaned.phone) {
+      cleaned.phone = cleaned.phone.replace(/[^\d+]/g, '');
+    }
+    return cleaned;
+  }
+
   private getKeyForField(field: FormField): string {
-    return field.name || field.selector || field.label || 'field';
+    // CRITICAL: Must match form inspector's 'name' field exactly
+    // Form inspector always sets name = el.name || el.id || `field_${idx}`
+    // So this will never be empty
+    return field.name;
+  }
+
+  private pickPreferNotToSay(
+    options: Array<{ value?: string; label?: string }> | undefined,
+  ): string | null {
+    if (!options) return null;
+    const lowered = options.map((o) => (o.label || o.value || '').toLowerCase());
+    const idx = lowered.findIndex(
+      (opt) =>
+        opt.includes('prefer not') ||
+        opt.includes('decline') ||
+        opt.includes('do not wish') ||
+        opt.includes('not say'),
+    );
+    if (idx === -1) return null;
+    const orig = options[idx];
+    return orig?.value || orig?.label || null;
   }
 }

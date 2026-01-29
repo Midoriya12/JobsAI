@@ -19,20 +19,24 @@ export interface FormField {
     | 'tel'
     | 'textarea'
     | 'select'
+    | 'multiSelect'  // NEW: <select multiple> elements
     | 'radio'
     | 'checkbox'
+    | 'checkboxGroup'  // NEW: Multiple checkboxes for same question
     | 'file'
     | 'url'
     | 'number'
-    | 'date';
+    | 'date'
+    | 'richText';  // NEW: Rich text editors (TinyMCE, CKEditor, Quill, etc.)
   required: boolean;
   selector: string;
   placeholder?: string;
   hint?: string;
-  options?: SelectOption[];  // For select, radio, checkbox fields
+  options?: SelectOption[];  // For select, multiSelect, radio, checkbox, checkboxGroup fields
   accept?: string;           // For file inputs (e.g., ".pdf,.doc")
   maxLength?: number;        // For text fields
   labelDetectionMethod?: string;  // Debug: which strategy found the label
+  editorType?: 'tinymce' | 'ckeditor' | 'quill' | 'draftjs' | 'contenteditable';  // For richText fields
 }
 
 export interface FormSchema {
@@ -913,7 +917,10 @@ export class FormInspectorService {
 
           const normalizeType = (el: Element): string => {
             if (el.tagName.toLowerCase() === 'textarea') return 'textarea';
-            if (el.tagName.toLowerCase() === 'select') return 'select';
+            if (el.tagName.toLowerCase() === 'select') {
+              // Check if it's a multi-select dropdown
+              return (el as HTMLSelectElement).multiple ? 'multiSelect' : 'select';
+            }
             const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
             if (['email', 'tel', 'file', 'radio', 'checkbox', 'url', 'number', 'date'].includes(type)) {
               return type;
@@ -976,8 +983,169 @@ export class FormInspectorService {
             return !['hidden', 'submit', 'button', 'reset', 'image'].includes(inputType || '');
           });
 
+          // Detect rich text editors and add them as virtual form elements
+          const richTextEditors: Array<{
+            element: Element;
+            editorType: 'tinymce' | 'ckeditor' | 'quill' | 'draftjs' | 'contenteditable';
+            label: string;
+            selector: string;
+          }> = [];
+
+          // TinyMCE detection - look for tinymce editor containers
+          const tinymceEditors = document.querySelectorAll('.tox-tinymce, .mce-tinymce, [data-tinymce-id]');
+          tinymceEditors.forEach((editor, idx) => {
+            // Find the associated textarea which usually has the ID
+            const iframe = editor.querySelector('iframe');
+            const textareaId = editor.getAttribute('data-tinymce-id') ||
+                              editor.querySelector('textarea')?.getAttribute('id');
+            let label = 'Rich Text';
+            if (textareaId) {
+              const labelEl = document.querySelector('label[for="' + CSS.escape(textareaId) + '"]');
+              if (labelEl) label = labelEl.textContent?.trim() || label;
+            }
+            richTextEditors.push({
+              element: editor,
+              editorType: 'tinymce',
+              label,
+              selector: '.tox-tinymce:nth-of-type(' + (idx + 1) + '), .mce-tinymce:nth-of-type(' + (idx + 1) + ')',
+            });
+          });
+
+          // CKEditor detection (both CKEditor 4 and 5)
+          const ckeditorContainers = document.querySelectorAll('.cke, .ck-editor, [data-cke-widget-wrapper]');
+          ckeditorContainers.forEach((editor, idx) => {
+            let label = 'Rich Text';
+            const textarea = editor.querySelector('textarea');
+            if (textarea?.id) {
+              const labelEl = document.querySelector('label[for="' + CSS.escape(textarea.id) + '"]');
+              if (labelEl) label = labelEl.textContent?.trim() || label;
+            }
+            richTextEditors.push({
+              element: editor,
+              editorType: 'ckeditor',
+              label,
+              selector: '.cke:nth-of-type(' + (idx + 1) + '), .ck-editor:nth-of-type(' + (idx + 1) + ')',
+            });
+          });
+
+          // Quill detection
+          const quillEditors = document.querySelectorAll('.ql-container, [data-quill]');
+          quillEditors.forEach((editor, idx) => {
+            let label = 'Rich Text';
+            // Quill usually has a toolbar sibling
+            const parent = editor.parentElement;
+            if (parent) {
+              const precedingSibling = parent.previousElementSibling;
+              if (precedingSibling?.tagName === 'LABEL') {
+                label = precedingSibling.textContent?.trim() || label;
+              }
+            }
+            richTextEditors.push({
+              element: editor,
+              editorType: 'quill',
+              label,
+              selector: '.ql-container:nth-of-type(' + (idx + 1) + ')',
+            });
+          });
+
+          // Draft.js detection (React-based)
+          const draftEditors = document.querySelectorAll('[data-editor], .DraftEditor-root, .public-DraftEditor-content');
+          draftEditors.forEach((editor, idx) => {
+            let label = 'Rich Text';
+            richTextEditors.push({
+              element: editor,
+              editorType: 'draftjs',
+              label,
+              selector: '.DraftEditor-root:nth-of-type(' + (idx + 1) + '), [data-editor]:nth-of-type(' + (idx + 1) + ')',
+            });
+          });
+
+          // Contenteditable elements (generic fallback for custom editors)
+          // Only include if not already covered by specific editors above
+          const contenteditables = document.querySelectorAll('[contenteditable="true"]');
+          const richTextSelectors = new Set(richTextEditors.map(r => r.element));
+          contenteditables.forEach((editor, idx) => {
+            // Skip if it's part of a known editor or is very small (like inline edits)
+            if (richTextSelectors.has(editor)) return;
+            if (editor.closest('.tox-tinymce, .mce-tinymce, .cke, .ck-editor, .ql-container, .DraftEditor-root')) return;
+
+            const rect = editor.getBoundingClientRect();
+            // Only consider substantial contenteditable areas (likely to be text editors)
+            if (rect.height < 50 || rect.width < 100) return;
+
+            let label = 'Rich Text';
+            const ariaLabel = editor.getAttribute('aria-label');
+            if (ariaLabel) label = ariaLabel;
+
+            richTextEditors.push({
+              element: editor,
+              editorType: 'contenteditable',
+              label,
+              selector: '[contenteditable="true"]:nth-of-type(' + (idx + 1) + ')',
+            });
+          });
+
+          console.log('[FormInspector] Found ' + richTextEditors.length + ' rich text editors');
+
           // Track processed radio groups to avoid duplicates
           const processedRadioGroups = new Set<string>();
+
+          // Track checkbox groups: if multiple checkboxes share the same name
+          // or are grouped together (same parent fieldset/div with multiple checkboxes),
+          // treat them as a checkboxGroup
+          const checkboxesByName = new Map<string, Element[]>();
+          formElements.forEach(el => {
+            if ((el as HTMLInputElement).type?.toLowerCase() === 'checkbox') {
+              const name = el.getAttribute('name') || '';
+              if (name) {
+                if (!checkboxesByName.has(name)) {
+                  checkboxesByName.set(name, []);
+                }
+                checkboxesByName.get(name)!.push(el);
+              }
+            }
+          });
+
+          // Names of checkbox groups (more than one checkbox with same name)
+          const checkboxGroupNames = new Set<string>();
+          checkboxesByName.forEach((elements, name) => {
+            if (elements.length > 1) {
+              checkboxGroupNames.add(name);
+            }
+          });
+          const processedCheckboxGroups = new Set<string>();
+
+          // Extract options from checkbox groups (similar to radio)
+          const extractCheckboxOptions = (el: Element): Array<{ value: string; label: string }> => {
+            const name = el.getAttribute('name');
+            if (!name || !checkboxGroupNames.has(name)) return [];
+
+            const options: Array<{ value: string; label: string }> = [];
+            const checkboxes = checkboxesByName.get(name) || [];
+            checkboxes.forEach(checkbox => {
+              const value = (checkbox as HTMLInputElement).value || '';
+              const checkboxId = checkbox.getAttribute('id');
+              let label = value;
+
+              // Try to find label for this checkbox
+              if (checkboxId) {
+                const labelEl = document.querySelector('label[for="' + CSS.escape(checkboxId) + '"]');
+                if (labelEl?.textContent?.trim()) {
+                  label = labelEl.textContent.trim();
+                }
+              }
+              // Try parent label
+              const parentLabel = checkbox.closest('label');
+              if (parentLabel?.textContent?.trim()) {
+                const clone = parentLabel.cloneNode(true) as HTMLElement;
+                clone.querySelectorAll('input').forEach(inp => inp.remove());
+                const parentText = clone.textContent?.trim();
+                if (parentText) label = parentText;
+              }
+              options.push({ value, label });
+            });
+            return options;
+          };
 
           const fields = formElements.map((el, idx) => {
             const inputType = normalizeType(el);
@@ -989,6 +1157,17 @@ export class FormInspectorService {
                 return null; // Skip duplicate radio in same group
               }
               if (name) processedRadioGroups.add(name);
+            }
+
+            // For checkboxes that are part of a group, only process once
+            if (inputType === 'checkbox') {
+              const name = el.getAttribute('name');
+              if (name && checkboxGroupNames.has(name)) {
+                if (processedCheckboxGroups.has(name)) {
+                  return null; // Skip duplicate checkbox in same group
+                }
+                processedCheckboxGroups.add(name);
+              }
             }
 
             const name = el.getAttribute('name') || el.getAttribute('id') || `field_${idx}`;
@@ -1019,16 +1198,27 @@ export class FormInspectorService {
               }
             }
 
-            // Get options for select and radio fields
+            // Determine if this checkbox is part of a checkbox group
+            let finalType = inputType;
+            if (inputType === 'checkbox') {
+              const checkboxName = el.getAttribute('name');
+              if (checkboxName && checkboxGroupNames.has(checkboxName)) {
+                finalType = 'checkboxGroup';
+              }
+            }
+
+            // Get options for select, multiSelect, radio, and checkboxGroup fields
             let options: Array<{ value: string; label: string }> | undefined;
-            if (inputType === 'select') {
+            if (finalType === 'select' || finalType === 'multiSelect') {
               options = extractSelectOptions(el);
-            } else if (inputType === 'radio') {
+            } else if (finalType === 'radio') {
               options = extractRadioOptions(el);
+            } else if (finalType === 'checkboxGroup') {
+              options = extractCheckboxOptions(el);
             }
 
             // Get accept attribute for file inputs
-            const accept = inputType === 'file' ? el.getAttribute('accept') || undefined : undefined;
+            const accept = finalType === 'file' ? el.getAttribute('accept') || undefined : undefined;
 
             // Get maxLength for text inputs
             const maxLength = (el as HTMLInputElement).maxLength > 0
@@ -1036,7 +1226,7 @@ export class FormInspectorService {
               : undefined;
 
             // Log field detection for debugging (visible in browser console during inspect)
-            console.log(`[FormInspector] Field ${idx}: name="${name}", label="${label}", method="${method}", type="${inputType}"`);
+            console.log(`[FormInspector] Field ${idx}: name="${name}", label="${label}", method="${method}", type="${finalType}"`);
 
             return {
               name,
@@ -1045,13 +1235,36 @@ export class FormInspectorService {
               required,
               placeholder,
               hint,
-              type: inputType,
+              type: finalType,
               options: options?.length ? options : undefined,
               accept,
               maxLength,
               labelDetectionMethod: method,
+              editorType: undefined as string | undefined,  // For richText fields only
             };
-          }).filter(Boolean);  // Remove null entries (duplicate radios)
+          }).filter(Boolean);  // Remove null entries (duplicate radios/checkboxGroups)
+
+          // Add rich text editors as fields
+          richTextEditors.forEach((rte, idx) => {
+            const fieldName = rte.element.getAttribute('id') ||
+                             rte.element.getAttribute('name') ||
+                             'richtext_' + idx;
+
+            fields.push({
+              name: fieldName,
+              label: rte.label,
+              type: 'richText',
+              required: false,  // Hard to detect for rich text
+              selector: rte.selector,
+              placeholder: undefined,
+              hint: undefined,
+              options: undefined,
+              accept: undefined,
+              maxLength: undefined,
+              editorType: rte.editorType,
+              labelDetectionMethod: 'richtext-container',
+            });
+          });
 
           const submitButton = (() => {
             const submitEl =

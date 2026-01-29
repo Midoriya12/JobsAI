@@ -64,10 +64,25 @@ export class AutomationService {
       this.logger.log(`Application ${job.data.applicationId} draft ready`);
     });
 
-    this.worker.on('failed', (job, err) => {
+    this.worker.on('failed', async (job, err) => {
       this.logger.error(
         `Application ${job?.data?.applicationId} failed: ${err.message}`,
       );
+
+      const applicationId = job?.data?.applicationId;
+      if (!applicationId) return;
+
+      try {
+        await this.prisma.application.update({
+          where: { id: applicationId },
+          data: { status: 'FAILED', lastError: err.message, errorMessage: err.message },
+        });
+        await this.recordStatus(applicationId, 'FAILED', err.message);
+      } catch (updateError: any) {
+        this.logger.error(
+          `Failed to persist failed status for application ${applicationId}: ${updateError?.message}`,
+        );
+      }
     });
 
     this.logger.log('Application worker initialized');

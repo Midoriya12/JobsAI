@@ -79,17 +79,28 @@ export class JobService {
 
     // If swiped right, create an application and queue it for background preparation
     if (direction === 'RIGHT') {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        include: { applicationProfile: true },
+      });
+      const profileCheck = this.ensureProfileComplete(user);
+      if (!profileCheck.ok) {
+        throw new Error(
+          `Profile incomplete: ${profileCheck.missing.join(', ')}. Complete your profile before applying.`,
+        );
+      }
+
       const application = await this.prisma.application.create({
         data: {
           userId,
           jobId,
-          status: 'CREATED',
+          status: 'PREPARING',
         },
       });
       await this.prisma.applicationStatusHistory.create({
         data: {
           applicationId: application.id,
-          status: 'CREATED',
+          status: 'PREPARING',
           notes: 'User swiped right',
         },
       });
@@ -405,5 +416,17 @@ export class JobService {
 
     const results = await Promise.all(checks);
     return results.filter((j): j is any => Boolean(j));
+  }
+
+  private ensureProfileComplete(user: any): { ok: boolean; missing: string[] } {
+    const profile = user?.applicationProfile || {};
+    const missing: string[] = [];
+    if (!(profile.fullName || user?.name)) missing.push('full name');
+    if (!(profile.email || user?.email)) missing.push('email');
+    if (!(profile.phone || user?.phone)) missing.push('phone');
+    if (!(profile.location || user?.location)) missing.push('location');
+    if (!(profile.linkedin || user?.linkedinUrl)) missing.push('LinkedIn');
+    if (!(profile.defaultResumeUrl || user?.resumeUrl)) missing.push('resume');
+    return { ok: missing.length === 0, missing };
   }
 }

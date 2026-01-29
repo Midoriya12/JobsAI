@@ -48,7 +48,8 @@
       "Bash(timeout 30 echo:*)",
       "Bash(timeout 120 echo:*)",
       "Bash(timeout:*)",
-      "Bash(git restore:*)"
+      "Bash(git restore:*)",
+      "Bash(npx prisma migrate:*)"
     ],
     "deny": [],
     "ask": []

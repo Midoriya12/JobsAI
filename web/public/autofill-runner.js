@@ -69,6 +69,7 @@
     const errors = [];
 
     for (const field of formSchema.fields) {
+      // CRITICAL: Use field.name to match backend orchestrator
       const value = fieldValues[field.name] || fieldValues[field.selector] || '';
 
       if (!value || value === '__NEEDS_USER_INPUT__') {
@@ -90,7 +91,14 @@
         element.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
         // Fill based on field type
-        if (field.type === 'checkbox') {
+        if (field.type === 'file') {
+          // File inputs cannot be programmatically set for security reasons
+          element.style.border = '3px solid #10b981';
+          element.style.backgroundColor = '#d1fae5';
+          console.warn(`[JobsAI] Please upload your resume to: ${field.label}`);
+          skippedCount++;
+          continue;
+        } else if (field.type === 'checkbox') {
           const shouldCheck = value.toLowerCase() === 'true' ||
                              value.toLowerCase() === 'yes' ||
                              value === '1';
@@ -108,8 +116,33 @@
             });
           }
         } else if (field.type === 'select') {
-          element.value = value;
-          element.dispatchEvent(new Event('change', { bubbles: true }));
+          // Try exact value match first
+          let matched = false;
+          for (const option of element.options) {
+            if (option.value === value) {
+              element.value = value;
+              matched = true;
+              break;
+            }
+          }
+
+          // Try case-insensitive label match
+          if (!matched) {
+            const valueLower = value.toLowerCase();
+            for (const option of element.options) {
+              if (option.text.trim().toLowerCase() === valueLower) {
+                element.value = option.value;
+                matched = true;
+                break;
+              }
+            }
+          }
+
+          if (matched) {
+            element.dispatchEvent(new Event('change', { bubbles: true }));
+          } else {
+            console.warn(`[JobsAI] Could not find matching option for "${field.label}": ${value}`);
+          }
         } else {
           // Text inputs, textarea, etc.
           element.focus();

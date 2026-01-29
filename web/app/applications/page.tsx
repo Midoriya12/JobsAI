@@ -220,16 +220,33 @@ export default function ApplicationsPage() {
     }
   }, [user, loadApplications]);
 
-  // Auto-refresh applications every 5 seconds for live updates
+  const hasInProgress = useMemo(
+    () => applications.some(app => {
+      const status = (app.status || '').toUpperCase();
+      return status === 'CREATED' || status === 'PREPARING';
+    }),
+    [applications],
+  );
+
+  // Auto-refresh applications more aggressively while drafts are being prepared
   useEffect(() => {
     if (!user) return;
 
+    const intervalMs = hasInProgress ? 3000 : 12000;
     const interval = setInterval(() => {
       loadApplications(false); // Silent refresh
-    }, 5000);
+    }, intervalMs);
 
     return () => clearInterval(interval);
-  }, [user, loadApplications]);
+  }, [user, loadApplications, hasInProgress]);
+
+  // Auto-expand applications that are preparing to show real-time progress
+  useEffect(() => {
+    const preparingApp = applications.find(app => app.status === 'PREPARING' || app.status === 'CREATED');
+    if (preparingApp && expandedId !== preparingApp.id) {
+      setExpandedId(preparingApp.id);
+    }
+  }, [applications, expandedId]);
 
   const handleApplyNow = async (application: Application, skipUnknownCheck = false) => {
     if (!application.job.url) {
@@ -239,6 +256,9 @@ export default function ApplicationsPage() {
 
     setApplyingId(application.id);
     try {
+      // Open job page immediately on user gesture to avoid popup blockers
+      const openedWindow = window.open(application.job.url, '_blank');
+
       // Fetch the draft to check for unknown fields
       const draftResponse = await jobsApi.getApplicationDraft(application.id);
       const draft = draftResponse.data;
@@ -271,6 +291,15 @@ export default function ApplicationsPage() {
       // Store application ID in localStorage for the autofill script
       localStorage.setItem('jobsai_pending_autofill', application.id);
       localStorage.setItem('jobsai_autofill_timestamp', Date.now().toString());
+      // Also store structured payload for the Chrome extension auth-sync script
+      localStorage.setItem(
+        'jobsai_pending_apply',
+        JSON.stringify({
+          applicationId: application.id,
+          jobUrl: application.job.url,
+          timestamp: Date.now(),
+        }),
+      );
 
       // Generate the autofill script code
       const consoleCode = `(function(){var s=document.createElement('script');s.src='${window.location.origin}/autofill-runner.js?t='+Date.now();document.body.appendChild(s);})();`;
@@ -288,13 +317,11 @@ export default function ApplicationsPage() {
         console.log(consoleCode);
       }
 
-      // Open job URL in new window
-      const newWindow = window.open(application.job.url, '_blank');
-
-      if (!newWindow) {
+      if (!openedWindow) {
         toast.error('Pop-up blocked! Please allow pop-ups.');
         localStorage.removeItem('jobsai_pending_autofill');
         localStorage.removeItem('jobsai_autofill_timestamp');
+        localStorage.removeItem('jobsai_pending_apply');
         return;
       }
 
@@ -751,8 +778,26 @@ export default function ApplicationsPage() {
 
                       {/* Action buttons */}
                       <div className="flex gap-2">
-                        {/* Retry button - show for FAILED or allow retry for all */}
-                        {(isFailed || normalizedStatus === 'CREATED') && (
+                        {/* Apply Now button - PERSISTENT! Shows for READY_TO_APPLY and USER_OPENED_FORM. Click as many times as you want! */}
+                        {(normalizedStatus === 'READY_TO_APPLY' || normalizedStatus === 'USER_OPENED_FORM') && application.job.url && (
+                          <button
+                            onClick={() => handleApplyNow(application)}
+                            disabled={applyingId === application.id}
+                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                            title="Click to open job page with autofill. You can click this multiple times!"
+                          >
+                            {applyingId === application.id ? (
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                              </svg>
+                            )}
+                            {normalizedStatus === 'USER_OPENED_FORM' ? 'Apply Again' : 'Apply Now'}
+                          </button>
+                        )}
+                        {/* Retry button - show for FAILED applications */}
+                        {isFailed && (
                           <button
                             onClick={() => handleRetry(application.id)}
                             disabled={retryingId === application.id}
@@ -766,23 +811,6 @@ export default function ApplicationsPage() {
                               </svg>
                             )}
                             Retry
-                          </button>
-                        )}
-                        {/* Apply Now button - show for READY_TO_APPLY */}
-                        {normalizedStatus === 'READY_TO_APPLY' && application.job.url && (
-                          <button
-                            onClick={() => handleApplyNow(application)}
-                            disabled={applyingId === application.id}
-                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
-                          >
-                            {applyingId === application.id ? (
-                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                            ) : (
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                              </svg>
-                            )}
-                            Apply Now
                           </button>
                         )}
                         {/* Mark as Submitted button - show for USER_OPENED_FORM */}
@@ -800,6 +828,24 @@ export default function ApplicationsPage() {
                               </svg>
                             )}
                             Mark as Submitted
+                          </button>
+                        )}
+                        {/* Apply Again button for SUBMITTED applications - allows re-applying */}
+                        {normalizedStatus === 'SUBMITTED' && application.job.url && (
+                          <button
+                            onClick={() => handleApplyNow(application)}
+                            disabled={applyingId === application.id}
+                            className="px-4 py-2 bg-slate-600 hover:bg-slate-500 text-white text-sm rounded-lg font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                            title="Reopen the job application page"
+                          >
+                            {applyingId === application.id ? (
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                              </svg>
+                            )}
+                            Reopen Application
                           </button>
                         )}
                         {/* Details button */}
@@ -820,7 +866,12 @@ export default function ApplicationsPage() {
                           <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                           </svg>
-                          <span>{errorMessage}</span>
+                          <span className="flex-1">
+                            {errorMessage}{' '}
+                            {errorMessage.toLowerCase().includes('profile incomplete') && (
+                              <Link href="/profile" className="underline text-cyan-300 ml-1">Fix profile</Link>
+                            )}
+                          </span>
                         </div>
                       )}
 

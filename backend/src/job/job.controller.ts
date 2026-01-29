@@ -12,6 +12,8 @@ import { JobService } from './job.service';
 import { AuthGuard } from '@nestjs/passport';
 import { JobScraperSchedulerService } from './job-scraper-scheduler.service';
 import { AutomationService } from '../automation/automation.service';
+import { DomainFieldMappingService } from '../automation/domain-field-mapping.service';
+import { AtsType } from '@prisma/client';
 
 @Controller('jobs')
 export class JobController {
@@ -19,6 +21,7 @@ export class JobController {
     private readonly jobService: JobService,
     private readonly jobScraperSchedulerService: JobScraperSchedulerService,
     private readonly automationService: AutomationService,
+    private readonly domainMappings: DomainFieldMappingService,
   ) {}
 
   @UseGuards(AuthGuard('jwt'))
@@ -119,5 +122,52 @@ export class JobController {
   @Get('queue/status')
   async getQueueStatus() {
     return this.automationService.getQueueStats();
+  }
+
+  // ============================================================================
+  // Extension API Endpoints
+  // ============================================================================
+
+  /**
+   * Report field mapping feedback from the browser extension.
+   * Called after autofill to record which selectors worked/failed.
+   */
+  @UseGuards(AuthGuard('jwt'))
+  @Post('applications/:id/field-feedback')
+  async reportFieldFeedback(
+    @Request() req,
+    @Body() body: {
+      domain: string;
+      atsType?: AtsType;
+      successes: Array<{
+        fieldKey: string;
+        selector: string;
+        fieldLabel?: string;
+        fieldType?: string;
+      }>;
+      failures: string[]; // fieldKeys that failed
+    },
+  ) {
+    await this.domainMappings.recordBulkFeedback(
+      body.domain,
+      body.atsType,
+      body.successes,
+      body.failures,
+    );
+    return { success: true, message: 'Feedback recorded' };
+  }
+
+  /**
+   * Get learned field mappings for a domain.
+   * Used by extension to get known-good selectors before autofill.
+   */
+  @UseGuards(AuthGuard('jwt'))
+  @Get('field-mappings')
+  async getFieldMappings(@Query('domain') domain: string) {
+    if (!domain) {
+      return { mappings: [] };
+    }
+    const mappings = await this.domainMappings.getMappingsForDomain(domain);
+    return { mappings };
   }
 }

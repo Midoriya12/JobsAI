@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
-import { jobs as jobsApi } from '@/lib/api';
+import { jobs as jobsApi, user as userApi } from '@/lib/api';
 import JobCard from '@/components/JobCard';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -24,6 +24,8 @@ export default function JobsPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [profileComplete, setProfileComplete] = useState<boolean>(false);
+  const [profileMissing, setProfileMissing] = useState<string[]>([]);
 
   useEffect(() => {
     console.log('[JobsPage] Auth state:', { user: user?.email, loading, onboardingComplete: user?.onboardingComplete });
@@ -41,7 +43,13 @@ export default function JobsPage() {
   useEffect(() => {
     if (user && !loading) {
       console.log('[JobsPage] Loading jobs for user:', user.email);
-      loadJobs();
+      checkProfile().then((ok) => {
+        if (ok) {
+          loadJobs();
+        } else {
+          setLoadingJobs(false);
+        }
+      });
     }
   }, [user, loading]);
 
@@ -69,7 +77,35 @@ export default function JobsPage() {
     }
   };
 
+  const checkProfile = async () => {
+    try {
+      const res = await userApi.getApplicationProfile();
+      const profile = res.data || {};
+      const missing: string[] = [];
+      const name = profile.fullName || user?.name;
+      if (!name) missing.push('full name');
+      if (!(profile.email || user?.email)) missing.push('email');
+      if (!(profile.phone || user?.phone)) missing.push('phone');
+      if (!(profile.location || user?.location)) missing.push('location');
+      if (!(profile.linkedin || user?.linkedinUrl)) missing.push('LinkedIn');
+      if (!(profile.defaultResumeUrl || user?.resumeUrl)) missing.push('resume');
+      const ok = missing.length === 0;
+      setProfileComplete(ok);
+      setProfileMissing(missing);
+      return ok;
+    } catch (err) {
+      setProfileComplete(false);
+      setProfileMissing(['profile data unavailable']);
+      return false;
+    }
+  };
+
   const handleSwipe = async (direction: 'LEFT' | 'RIGHT') => {
+    if (profileComplete === false) {
+      toast.error('Complete your profile to enable AI drafts');
+      router.push('/profile');
+      return;
+    }
     const job = jobs[currentIndex];
     if (!job) {
       toast.error('No job selected. Reloading feed...');
@@ -130,6 +166,25 @@ export default function JobsPage() {
           <p className="text-gray-400 text-sm mt-4">
             Or check the backend logs for more details
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (profileComplete === false) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 text-white flex items-center justify-center p-6">
+        <div className="max-w-xl w-full bg-white/5 border border-white/10 rounded-2xl p-8 text-center space-y-4">
+          <h2 className="text-2xl font-bold">Complete your profile</h2>
+          <p className="text-indigo-100/80">
+            Add {profileMissing.join(', ')} to enable AI-powered drafts and job matching.
+          </p>
+          <Link
+            href="/profile"
+            className="inline-block bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6 py-3 rounded-lg font-semibold hover:scale-105 transition"
+          >
+            Go to Profile
+          </Link>
         </div>
       </div>
     );

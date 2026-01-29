@@ -230,6 +230,9 @@ model ApplicationDraft {
   id              String   @id @default(uuid())
   applicationId   String   @unique
 
+  // ATS type detected during form inspection
+  atsType         AtsType? // Detected ATS platform
+
   // Form structure discovered by FormInspector
   formSchema      Json     // FormField[] - structure of the form
 
@@ -274,6 +277,41 @@ model ApplicationProfile {
   updatedAt DateTime @updatedAt
 
   user     User @relation(fields: [userId], references: [id])
+}
+
+// ============================================================================
+// DOMAIN FIELD MAPPINGS - "Learn on First Contact" System
+// ============================================================================
+// Stores learned field selectors per domain/ATS. When a user corrects a field
+// or the extension discovers a working selector, we save it here so future
+// applications to the same domain can use the known-good selector.
+
+model DomainFieldMapping {
+  id          String   @id @default(uuid())
+  domain      String   // e.g., "boards.greenhouse.io", "jobs.lever.co/stripe"
+  atsType     AtsType? // Optional: detected ATS type for this domain
+
+  // Field identification
+  fieldKey    String   // Canonical field key: "email", "phone", "full_name", "linkedin", etc.
+  selector    String   // CSS selector that works for this field on this domain
+
+  // Metrics
+  successCount Int      @default(0)     // Number of successful autofills using this selector
+  failureCount Int      @default(0)     // Number of failed autofills
+  confidence   Float    @default(1.0)   // 0.0-1.0, computed from success/failure ratio
+  lastSeenAt   DateTime @default(now()) // Last time this mapping was used/verified
+  source       String   @default("auto") // "auto" (discovered) or "manual" (user corrected)
+
+  // Optional: additional context
+  fieldLabel  String?  // The label text associated with this field
+  fieldType   String?  // "text", "email", "tel", "select", etc.
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([domain, fieldKey]) // One mapping per field per domain
+  @@index([domain])
+  @@index([atsType])
 }
 
 // ATS platform types

@@ -8,7 +8,23 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { OpenAIModule } from '../openai/openai.module';
 import { AtsDetectorService } from '../job/ats-detector.service';
 import { OrchestratorAgentService } from './orchestrator-agent.service';
+import { DomainFieldMappingService } from './domain-field-mapping.service';
 
+/**
+ * Automation Module
+ *
+ * Provides services for the "last-mile human" autofill system:
+ *
+ * - PuppeteerService: Headless browser for form INSPECTION only (not filling)
+ * - FormInspectorService: Extracts form schema from job application pages
+ * - ApplicationOrchestratorService: Prepares field values using LLM + heuristics
+ * - OrchestratorAgentService: Coordinates the draft preparation pipeline
+ * - DomainFieldMappingService: "Learn on first contact" selector storage
+ * - AtsDetectorService: Detects which ATS platform a job uses
+ * - AIAgentService: LLM integration for form analysis and answer generation
+ *
+ * The actual form filling happens in the browser extension (client-side).
+ */
 @Module({
   imports: [PrismaModule, OpenAIModule],
   providers: [
@@ -19,6 +35,7 @@ import { OrchestratorAgentService } from './orchestrator-agent.service';
     ApplicationOrchestratorService,
     AtsDetectorService,
     OrchestratorAgentService,
+    DomainFieldMappingService,
   ],
   exports: [
     AutomationService,
@@ -27,6 +44,8 @@ import { OrchestratorAgentService } from './orchestrator-agent.service';
     FormInspectorService,
     ApplicationOrchestratorService,
     OrchestratorAgentService,
+    DomainFieldMappingService,
+    AtsDetectorService,
   ],
 })
 export class AutomationModule {}

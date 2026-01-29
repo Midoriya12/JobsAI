@@ -3,11 +3,14 @@
  * Fetches the prepared application draft and fills the live DOM without any backend form filling.
  */
 export interface AutofillField {
-  key: string;
+  name: string;      // CRITICAL: Must match backend FormField.name
   label?: string;
   selector: string;
   type: string;
   required?: boolean;
+  placeholder?: string;
+  hint?: string;
+  options?: Array<{ value: string; label: string }>;
 }
 
 export interface ApplicationDraftResponse {
@@ -56,9 +59,10 @@ export async function autofillApplication(
   const missing: string[] = [];
 
   for (const field of schema.fields) {
-    const value = values[field.key] ?? values[field.selector] ?? '';
+    // CRITICAL: Use field.name to match orchestrator's getKeyForField()
+    const value = values[field.name] ?? values[field.selector] ?? '';
     if (!value || value === '__NEEDS_USER_INPUT__') {
-      skipped.push(field.label || field.key);
+      skipped.push(field.label || field.name);
       continue;
     }
 
@@ -69,12 +73,21 @@ export async function autofillApplication(
       | null;
 
     if (!el) {
-      missing.push(`${field.label || field.key} -> ${field.selector}`);
+      missing.push(`${field.label || field.name} -> ${field.selector}`);
       continue;
     }
 
     try {
-      if (field.type === 'checkbox') {
+      if (field.type === 'file') {
+        // File inputs cannot be programmatically set for security reasons
+        // Highlight the input to draw user attention
+        el.style.border = '3px solid #10b981';
+        el.style.backgroundColor = '#d1fae5';
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        console.warn(`[JobsAI autofill] Please upload your resume to: ${field.label || field.name}`);
+        skipped.push(`${field.label || field.name} (file upload - please attach manually)`);
+        continue;
+      } else if (field.type === 'checkbox') {
         const shouldCheck =
           value.toLowerCase() === 'true' ||
           value.toLowerCase() === 'yes' ||
@@ -93,9 +106,38 @@ export async function autofillApplication(
           });
         }
       } else if (field.type === 'select') {
-        (el as HTMLSelectElement).value = value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+        // Try to match the value or label
+        const select = el as HTMLSelectElement;
+        let matched = false;
+
+        // First try exact value match
+        for (const option of Array.from(select.options)) {
+          if (option.value === value) {
+            select.value = value;
+            matched = true;
+            break;
+          }
+        }
+
+        // If no exact match, try case-insensitive label match
+        if (!matched) {
+          const valueLower = value.toLowerCase();
+          for (const option of Array.from(select.options)) {
+            if (option.text.trim().toLowerCase() === valueLower) {
+              select.value = option.value;
+              matched = true;
+              break;
+            }
+          }
+        }
+
+        if (matched) {
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          console.warn(`[JobsAI autofill] Could not find matching option for "${field.label}": ${value}`);
+        }
       } else {
+        // Text inputs, textarea, email, etc.
         el.focus();
         (el as HTMLInputElement).value = value;
         el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -104,7 +146,7 @@ export async function autofillApplication(
       filledCount += 1;
     } catch (err) {
       console.warn(
-        `[JobsAI autofill] Failed to fill ${field.label || field.key}:`,
+        `[JobsAI autofill] Failed to fill ${field.label || field.name}:`,
         err,
       );
     }
